@@ -411,16 +411,21 @@ const recTime=()=>Sound.audioCtx().currentTime-rec.t0;
 let stopAudio=null,voiceWanted=true,micOK=false,rafId=0,lastTick=0;
 async function preload(scene){ const assets=project.assets,map=new Map(); for(const r of Sound.refsFor(scene)){ try{ map.set(r,await Sound.buffer(r,assets)); }catch(e){ console.warn('sound',r,e); } } return r=>map.get(r)||null; }
 function mixNow(){ return project.mix; }
+/* While the microphone is recording, the background sound and music stay silent, so they can't play through the
+   speakers and get picked up on the voice track. They are still part of the scene: Preview and the video mix them in. */
+const recMix=()=>micOK?{...project.mix,ambience:0,music:0}:project.mix;
+let stopPreview=()=>{}; // set up with the Sounds tab's ▶ buttons
 async function startRecording(layer,again){
   if(mode!=='setup') return; const scene=cur();
   if(!scene.items.length&&!layer&&!again){ const v=await ask('Nothing on stage yet','Add a cutout first, or record anyway to narrate over just the backdrop.',[['Go back',null],['Record anyway',1,'primary']]); if(!v) return; }
   if(scene.take&&!layer&&!again){ const v=await ask('Replace this recording?','Scene '+(project.scenes.indexOf(scene)+1)+' already has a recording. You can Undo afterwards.',[['Keep it',null],['Replace','y','danger']]); if(!v) return; }
-  Sound.audioCtx(); Sound.wake(36000); selId=layer?selId:null; updateItemBar(); // speakers stay awake for the whole recording
+  stopPreview(); Sound.audioCtx(); Sound.wake(36000); selId=layer?selId:null; updateItemBar(); // speakers stay awake for the whole recording
   voiceWanted=$('voiceOn').checked; micOK=false;
   micHold=0; micPaused=false; clearTimeout(micBackT);
   if(voiceWanted){ await micOn(); micOK=!!Sound.mic.stream; if(!micOK) toast("The microphone isn't available, so this recording has no voice."); }
   else if(Sound.mic.stream){ Sound.micStop(); micUI(); } // no voice wanted: free the microphone so Windows doesn't mute the sounds
   mode='count'; setLive(true); $('countdown').hidden=false;
+  if(micOK&&(scene.ambience||scene.music)) toast('Music and background sounds are off while you record, so they stay off your voice. Preview and the video include them.',4200);
   if(micOK){ await Sound.micReady(); Sound.micCollect(); } // listen from the countdown on, so the voice is there from the very first moment
   const buf=await preload(scene); for(const r of scenePads(scene)) Sound.buffer(r,project.assets).catch(()=>{});
   for(const n of [3,2,1]){ $('countdown').textContent=n; await new Promise(r=>setTimeout(r,700)); }
@@ -432,7 +437,7 @@ function beginTake(scene,layer,buf){
   const t0=c.currentTime+.04; console.info('Recording started. Sound: '+c.state+', delay to speakers about '+Math.round(((c.outputLatency||0)+(c.baseLatency||0))*1000)+' ms');
   rec={scene,layer:!!layer,t0,tracks:{},last:{},over:{},loopS:{},fx:[],wx:[],prevT:0,lastPush:{},vel:{}};
   for(const [id,p] of live) rec.last[id]={...p};
-  stopAudio=Sound.schedule(c,Sound.master(c),scene,t0,buf,mixNow(),{dur:Infinity,withTake:!!layer});
+  stopAudio=Sound.schedule(c,Sound.master(c),scene,t0,buf,recMix(),{dur:Infinity,withTake:!!layer});
   if(micOK&&!Sound.micCollecting()) Sound.micCollect();
   mode='rec'; $('nextSceneBtn').hidden=!nextOpen();
 }
@@ -858,7 +863,7 @@ function wire(){
   $('addDrawing').onclick=()=>Cut.open('cutout'); $('addBackdrop').onclick=()=>Cut.open('backdrop'); $('addWords').onclick=addWords;
   $('backColor').oninput=e=>{ cur().backdrop={type:'color',color:e.target.value}; renderBack(); dirty(); }; $('backColor').onchange=()=>{};
   $('ambSel').onchange=e=>{ checkpoint(); stopPrev(); cur().ambience=e.target.value||null; dirty(); }; $('musSel').onchange=e=>{ checkpoint(); stopPrev(); cur().music=e.target.value||null; dirty(); };
-  let prevStop=null,prevBtn=null; let prevRel=null; const stopPrev=()=>{ if(prevStop){ prevStop(); prevStop=null; prevBtn.textContent='▶'; } if(prevRel){ prevRel(); prevRel=null; } };
+  let prevStop=null,prevBtn=null; let prevRel=null; const stopPrev=()=>{ if(prevStop){ prevStop(); prevStop=null; prevBtn.textContent='▶'; } if(prevRel){ prevRel(); prevRel=null; } }; stopPreview=stopPrev;
   const prev=(btn,get,key)=>btn.onclick=async()=>{ if(prevBtn===btn&&prevStop){ stopPrev(); return; } stopPrev(); const r=get(); if(!r) return; const c=Sound.audioCtx(),b=await Sound.buffer(r,project.assets),fake={ambience:key==='ambience'?r:null,music:key==='music'?r:null}; prevRel=quiet(); prevStop=Sound.schedule(c,Sound.master(c),fake,c.currentTime+.02,x=>x===r?b:null,project.mix,{dur:Infinity}); prevBtn=btn; btn.textContent='■'; };
   prev($('ambPrev'),()=>$('ambSel').value,'ambience'); prev($('musPrev'),()=>$('musSel').value,'music');
   $('recSfx').onclick=sfxOpen; $('sfxRecGo').onclick=()=>$('sfxRecGo').classList.contains('going')?sfxStop():sfxStart(); $('sfxAgain').onclick=()=>{ sfxX.buf=null; sfxState('idle'); }; sfxWire(); $('sfxPlay').onclick=sfxPlay; $('sfxKeep').onclick=sfxKeep; $('sfxCancel').onclick=sfxClose; $('sfxDlg').addEventListener('cancel',e=>{ e.preventDefault(); sfxClose(); });
