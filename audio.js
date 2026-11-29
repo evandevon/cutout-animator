@@ -113,7 +113,7 @@ const Sound = (() => {
 
   /* Echo cancelling is off by default: on Windows it makes the browser a "phone call", and many
      laptops then turn the speakers right down (or send sound only to headphones). */
-  const S={aec:false,sink:''};
+  const S={aec:false,sink:'',gate:true};
   let ctx=null;
   /* Keep the speakers awake. Many speakers (Bluetooth, HDMI/TV, USB, and some laptop sound chips) switch off after a few
      seconds of silence and take up to a second to wake, so the first moment of a recording or preview went missing.
@@ -219,7 +219,26 @@ const Sound = (() => {
       out.push(seg); pos+=seg.length;                                        // small clock wobble: just carry on
     }
     if(!pos) return null; mic.lateBy=t0==null?0:Math.max(0,(ch.find(c=>c.t+c.d.length/sr>t0)||{t:t0}).t-t0);
-    return wav(out,pos,sr);
+    if(!S.gate) return wav(out,pos,sr);
+    const all=new Float32Array(pos); let o=0; for(const c of out){ all.set(c,o); o+=c.length; }
+    return wav([hush(all,sr)],pos,sr);
+  }
+  /* Hiss and hum clean-up for a voice take, done once the take is finished, so it can look a little ahead.
+     A gentle low cut removes rumble and desk thumps. A noise gate then turns the quiet gaps between words down
+     (to about a sixth, not to silence, which sounds unnatural): it learns this microphone's hiss level from the
+     quietest parts of the take, opens just before a word starts so first sounds aren't clipped, and stays open
+     a moment after each word so soft endings aren't cut off. Hiss under the words themselves stays. */
+  function hush(a,sr){
+    { const f=80,w=Math.tan(Math.PI*f/sr),q=Math.SQRT1_2,n=1/(1+w/q+w*w),b0=n,b1=-2*n,b2=n,a1=2*(w*w-1)*n,a2=(1-w/q+w*w)*n; // 80 Hz high-pass
+      let x1=0,x2=0,y1=0,y2=0; for(let i=0;i<a.length;i++){ const x=a[i],y=b0*x+b1*x1+b2*x2-a1*y1-a2*y2; x2=x1; x1=x; y2=y1; y1=y; a[i]=y; } }
+    const win=Math.round(sr*.01),N=Math.ceil(a.length/win); if(N<20) return a;
+    const lv=new Float32Array(N); for(let k=0;k<N;k++){ let e=0; const e0=k*win,e1=Math.min(a.length,e0+win); for(let i=e0;i<e1;i++) e+=a[i]*a[i]; lv[k]=Math.sqrt(e/Math.max(1,e1-e0)); }
+    const sorted=[...lv].sort((x,y)=>x-y),floor=sorted[Math.floor(N*.1)],peak=sorted[Math.floor(N*.98)];
+    const thr=Math.max(floor*3,1e-3); if(peak<thr*2) return a; // no clear gap between hiss and voice: leave it alone
+    const open=new Uint8Array(N); for(let k=0;k<N;k++) if(lv[k]>thr) for(let j=Math.max(0,k-3);j<Math.min(N,k+18);j++) open[j]=1; // 30 ms early, 180 ms after
+    const low=.16,atk=1-Math.exp(-1/(sr*.004)),rel=1-Math.exp(-1/(sr*.08)); let g=open[0]?1:low;
+    for(let i=0;i<a.length;i++){ const want=open[(i/win)|0]?1:low; g+=(want-g)*(want>g?atk:rel); a[i]*=g; }
+    return a;
   }
   // For recorded sound effects: cut the silence before and after, keeping a little breathing room.
   function micTakeTrimmed(){
@@ -245,7 +264,8 @@ const Sound = (() => {
     return new Blob([b],{type:'audio/wav'});
   }
   function setAec(v){ S.aec=!!v; }
+  function setGate(v){ S.gate=!!v; }
   function setSink(id){ S.sink=id||''; if(ctx&&ctx.setSinkId) ctx.setSinkId(S.sink).catch(()=>{}); }
   function testTone(){ const c=audioCtx(),t=c.currentTime+.05; [523.25,659.25,783.99].forEach((f,i)=>{ const o=c.createOscillator(),g=c.createGain(); o.type='triangle'; o.frequency.value=f; g.gain.setValueAtTime(0,t+i*.18); g.gain.linearRampToValueAtTime(.35,t+i*.18+.02); g.gain.exponentialRampToValueAtTime(.001,t+i*.18+.5); o.connect(g); g.connect(master(c)); o.start(t+i*.18); o.stop(t+i*.18+.55); }); }
-  return {get aec(){ return S.aec; },wake,setAec,setSink,testTone,canPickOutput:typeof AudioContext!=='undefined'&&'setSinkId' in AudioContext.prototype,wav,master,AMBIENCE,MUSIC,audioCtx,buffer,schedule,refsFor,mic,micStart,micReady,micCollect,micCollecting,micTake,micTakeTrimmed,micStop};
+  return {get aec(){ return S.aec; },get gate(){ return S.gate; },wake,setAec,setGate,setSink,testTone,canPickOutput:typeof AudioContext!=='undefined'&&'setSinkId' in AudioContext.prototype,wav,master,AMBIENCE,MUSIC,audioCtx,buffer,schedule,refsFor,mic,micStart,micReady,micCollect,micCollecting,micTake,micTakeTrimmed,micStop};
 })();

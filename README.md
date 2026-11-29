@@ -63,6 +63,7 @@ The app records movement data and audio, not screen video. Toolbars stay out of 
 - Use the HTTPS address above. Camera and microphone don't work from a `file://` page.
 - Video is made frame by frame where the browser can encode it directly, so slow computers just take longer and the result is the same, even if you switch tabs. Older browsers, including older iPad Safari, can only record it in real time with the tab showing: it pauses and restarts if the tab is hidden, and may look jumpy on slow devices.
 - Sounds silent or cutting out on Windows? An open microphone can make Windows treat the browser as a phone call and mute other sounds. Fix it in Windows (Sound settings › More sound settings › Communications › "Do nothing"), or in the ☰ menu's **Sound check** untick "Show the microphone level all the time" so the microphone is only on while recording.
+- Voice recordings are cleaned up as they're saved: a low cut removes rumble and desk thumps, and the hiss in the gaps between words is turned right down. The hiss under the words themselves stays, so a better microphone or speaking closer to it still helps most. Switch it off in the ☰ menu's **Sound check** ("Quieten hiss between words") if quiet speech gets cut.
 - Headphones give the cleanest voice recording, because the microphone can't pick up sound effects or earlier voices when you add to a recording.
 
 ## Credits
