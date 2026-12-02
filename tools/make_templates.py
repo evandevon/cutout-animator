@@ -3,6 +3,7 @@
    templates/cutout-template-A4.pdf  one sheet = one scene (backdrop, script, 4 characters)
    templates/story-template-A4.pdf   a story: cast page (6 characters) + Orientation, Complication,
                                      What happens next (print as many as needed) and Resolution pages
+   templates/story-example-A4.pdf    the story template filled in as a child would (drawn by tools/make_example.py)
 All sheets are landscape A4 (297 x 210 mm), and can be printed larger. Each has four corner squares
 (the top-left one has a white centre) and a 4-square page code at the bottom that tells the app which page it is."""
 from reportlab.pdfgen import canvas
@@ -117,6 +118,8 @@ def make(path,title,pages):
     for p in pages: p(s); c.showPage()
     c.save()
 
-make('templates/cutout-template-A4.pdf','Cutout Animator scene template',[scene_sheet])
-make('templates/story-template-A4.pdf','Cutout Animator story template',[cast_page]+[(lambda s,k=k:stage_page(s,k)) for k in (0,1,2,2,3)])  # two What happens next pages by default
-print('ok')
+if __name__=='__main__':
+    make('templates/cutout-template-A4.pdf','Cutout Animator scene template',[scene_sheet])
+    make('templates/story-template-A4.pdf','Cutout Animator story template',[cast_page]+[(lambda s,k=k:stage_page(s,k)) for k in (0,1,2,2,3)])  # two What happens next pages by default
+    import make_example; make_example.build(make)
+    print('ok')
