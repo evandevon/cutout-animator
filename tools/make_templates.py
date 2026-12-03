@@ -3,7 +3,8 @@
    templates/cutout-template-A4.pdf  one sheet = one scene (backdrop, script, 4 characters)
    templates/story-template-A4.pdf   a story: cast page (6 characters) + Orientation, Complication,
                                      What happens next (print as many as needed) and Resolution pages
-   templates/story-example-A4.pdf    the story template filled in as a child would (drawn by tools/make_example.py)
+   templates/story-example*-A4.pdf   the story template filled in as a child would: everyday, spooky, action and fantasy
+                                     stories (drawn by tools/make_example.py and tools/example_*.py)
 All sheets are landscape A4 (297 x 210 mm), and can be printed larger. Each has four corner squares
 (the top-left one has a white centre) and a 4-square page code at the bottom that tells the app which page it is."""
 from reportlab.pdfgen import canvas

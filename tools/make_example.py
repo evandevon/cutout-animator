@@ -82,6 +82,30 @@ def face(d,x,y,smile=True):
     if smile: d.curve([(x-2.2,y+2),(x-1,y+3.6),(x+1,y+3.6),(x+2.2,y+2)],lw=.45)
     else: d.curve([(x-2,y+3.2),(x-1,y+2),(x+1,y+2),(x+2,y+3.2)],lw=.45)
 
+ARMS={'down':(14,31),'wave':(16,11),'out':(18,24),'hold':(13,28),'up':(10,6)}
+def person(d,cx,y,top,legs=None,dress=False,hair=C('#7a4a21'),style='short',skin=SKIN,arms=('down','down'),shoes=INK,smile=True,before=None):
+    """A child-drawn person standing in a 52 mm box. Returns where the hands are, for things they hold."""
+    if style=='long': d.box(cx-7,y+7,14,13,hair,.5)
+    if before: before()
+    if dress:
+        for sx in (-1,1): d.ln(cx+sx*3.5,y+38,cx+sx*4.5,y+46.5); d.oval(cx+sx*5.5,y+47.3,2.6,1.4,shoes,.5)
+    else:
+        for sx in (-1,1): d.box(cx+sx*4.5-(3 if sx>0 else 0),y+33,3,12.5,legs or C('#3d5a80'),.5); d.oval(cx+sx*5,y+46.3,3.2,1.4,shoes,0)
+    hands=[]
+    for sx,a in zip((-1,1),arms):
+        ex,ey=ARMS[a]; hx,hy=cx+sx*ex,y+ey; d.ln(cx+sx*6,y+20,hx,hy,.7); hands.append((hx,hy))
+    if dress: d.poly([(cx-3,y+17),(cx+3,y+17),(cx+12,y+39),(cx-12,y+39)],top)
+    else: d.poly([(cx-8,y+18),(cx+8,y+18),(cx+9,y+35),(cx-9,y+35)],top)
+    for hx,hy in hands: d.circ(hx,hy,1.6,skin,.5)
+    if style=='bunches': d.circ(cx-8.5,y+8,3,hair,.5); d.circ(cx+8.5,y+8,3,hair,.5)
+    if style=='bun': d.circ(cx,y+3.5,3,hair,.5)
+    d.circ(cx,y+11,6.2,skin)
+    if style in ('short','bunches','long','bun'):
+        d.curve([(cx-6.4,y+10),(cx-6,y+3),(cx+6,y+3),(cx+6.4,y+10),(cx+3,y+6),(cx-3,y+6),(cx-6.4,y+10)],hair,.5,close=True)
+    if style=='wild': d.poly([(cx-7,y+10),(cx-9,y+4),(cx-5,y+5),(cx-4,y+1),(cx-1,y+4),(cx+2,y),(cx+4,y+4),(cx+8,y+2),(cx+7,y+6),(cx+9,y+9),(cx+5,y+7),(cx-4,y+7)],hair,.5)
+    face(d,cx,y+12,smile)
+    return hands
+
 # ---- the six characters, each drawn in its own box with no background ----
 def mia(d,cx,y):
     for sx in (-1,1): d.ln(cx+sx*3.5,y+38,cx+sx*4.5,y+47); d.oval(cx+sx*5.5,y+47.3,2.6,1.4,C('#e63946'),.5)
@@ -196,40 +220,46 @@ def sunset(d,x,y):
     flowers(d,[(30,118,'#ffd60a'),(150,120,'#ef476f'),(170,114,'#ffd60a')])
 BACKDROPS=[park,tall_tree,tree_bottom,branches,sunset]
 
-# ---- the pages ----
-def header(d):
-    d.write(24+d.c.stringWidth('Name: ','Helvetica-Bold',11)/mm,14.2,'Sample',13)
-    d.write(110+d.c.stringWidth('Story: ','Helvetica-Bold',11)/mm,14.2,TITLE,13)
+# ---- the pages (shared by every example story) ----
+from types import SimpleNamespace as Story
+KITE=Story(file='story-example-A4.pdf',title=TITLE,cast=CAST,draw=DRAW,pages=PAGES,backdrops=BACKDROPS)
 
-def cast(d):
-    cast_page(d); header(d)
+def header(d,st):
+    d.write(24+d.c.stringWidth('Name: ','Helvetica-Bold',11)/mm,14.2,'Sample',13)
+    d.write(110+d.c.stringWidth('Story: ','Helvetica-Bold',11)/mm,14.2,st.title,13)
+
+def cast(d,st):
+    cast_page(d); header(d,st)
     d.whiteout(8,18,200,6.5)
     d.text(10,22.5,'EXAMPLE: draw only the character in each box. No sky, no grass, no background, so the app can cut it out cleanly.',8.5,True,RED)
-    for i,(name,about,moves) in enumerate(CAST):
+    for i,(name,about,moves) in enumerate(st.cast):
         x,y=10+(i%3)*95.5,30+(i//3)*83
-        DRAW[i](d,x+43,y)
+        st.draw[i](d,x+43,y)
         for m in moves: j=ANIM.index(m); d.check(x+j*86/4,y+52+1.5,4.5)
         d.write(x+11,y+63.6,name,11); d.write(x+20,y+70.6,about,10)
     d.note(10,107.2,['Each character is drawn once, here. The app puts them into every scene.'],8)
 
-def stage(d,k,page):
-    who,amb,mus,story,bgs,fx=PAGES[page]
-    stage_page(d,k); header(d)
+def stage(d,st,k,page):
+    who,amb,mus,story,bgs,fx=st.pages[page]
+    stage_page(d,k); header(d,st)
     name=['Orientation','Complication','What happens next','Resolution'][k]
     x=10+d.c.stringWidth(name,'Helvetica-Bold',14)/mm+3+d.c.stringWidth('Backdrop: draw the whole place, right to the edges','Helvetica-Bold',8.5)/mm+2
     d.text(x,21.5,'- only the place, no characters!',8.5,True,RED)
-    d.clip(10,25,176,99); BACKDROPS[page](d,10,25); d.c.restoreState(); d.rect(10,25,176,99)
+    d.clip(10,25,176,99); st.backdrops[page](d,10,25); d.c.restoreState(); d.rect(10,25,176,99)
     for n in who: d.check(196+((n-1)%3)*12,30+((n-1)//3)*8,5.5)
     d.check(196,62+SOUNDS.index(amb)*7.5,5.5); d.check(239,62+MUSIC.index(mus)*7.5,5.5)
-    for i,t in enumerate(simpleSplit(story,'Kid',11.5,166*mm)[:4]): d.write(14,150.7+i*10.5,t,11.5)
+    lines=simpleSplit(story,'Kid',11.5,166*mm); assert len(lines)<=4,(st.title,story)
+    for i,t in enumerate(lines): d.write(14,150.7+i*10.5,t,11.5)
     d.write(200,153.3,bgs,9.5); d.write(200,175.8,fx,9.5)
     d.whiteout(195,115,93,22)
     d.note(196,119.5,['EXAMPLE','The backdrop is only the place.','The characters are on page 1, ticked above.','The app cuts them out and you move them.'],7.6)
     d.arrow(195,121,188,121)
 
 def build(make):
-    pages=[cast]+[(lambda d,k=k,p=p:stage(d,k,p)) for p,k in enumerate((0,1,2,2,3))]
     from reportlab.pdfgen import canvas
-    c=canvas.Canvas('templates/story-example-A4.pdf',pagesize=(297*mm,210*mm)); c.setTitle('Cutout Animator story template: filled-in example'); d=Draw(c)
-    for p in pages: p(d); c.showPage()
-    c.save()
+    import example_spooky, example_action, example_fantasy
+    for st in (KITE,example_spooky.STORY,example_action.STORY,example_fantasy.STORY):
+        c=canvas.Canvas('templates/'+st.file,pagesize=(297*mm,210*mm)); c.setTitle('Cutout Animator story example: '+st.title); d=Draw(c)
+        cast(d,st); c.showPage()
+        for p,k in enumerate((0,1,2,2,3)): stage(d,st,k,p); c.showPage()
+        c.save()
