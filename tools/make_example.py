@@ -26,14 +26,14 @@ CAST=[('Mia','Loves flying her new kite',['Hop']),
 PAGES=[ # who is in it, background sound, music, what happens, background sounds, sound effects
   ([1,2,3,4],'Forest','Happy','Mia, Grandpa Ted and Pip go to the park on a sunny morning. Mia has a brand new red kite. She runs and it flies up high!',
    'birds, kids playing far away','Pip barks "woof woof!"'),
-  ([1,2,3,4,6],'Wind','Tense','The Wind blows really hard. WHOOSH! The kite spins around and gets stuck at the very top of a tall gum tree. Mia is sad.',
-   'wind, leaves rustling','"whoosh!", Mia says "oh no!"'),
+  ([1,2,3,4,6],'Wind','Tense','The Wind blows really hard. WHOOSH! The kite spins around and gets stuck at the very top of a tall gum tree. Mia is sad. She says "Oh no! My kite!"',
+   'wind, leaves rustling','"whoosh!" as the kite spins'),
   ([1,2,3,4],'Forest','Silly','Mia jumps and jumps. Pip jumps too, but they can\'t reach it. Grandpa Ted tries with his walking stick, but it is too short!',
    'birds','"boing!" when they jump, "woof!"'),
   ([1,4,5],'Wind','Adventure','Maggie the magpie flies up into the branches. She pulls the kite string with her beak and the kite floats free!',
    'wind in the leaves','magpie song, "swish!"'),
-  ([1,2,3,4,5],'Forest','Happy','The kite flies again! Mia says thank you to Maggie. Everyone has a picnic on the hill while the sun goes down.',
-   'birds, a gentle breeze','"yay!", "thank you Maggie!"'),
+  ([1,2,3,4,5],'Forest','Happy','The kite flies again! Mia says "Thank you, Maggie!" Everyone cheers "Yay!" and they have a picnic on the hill while the sun goes down.',
+   'birds, a gentle breeze','the kite flapping in the wind'),
 ]
 
 class Draw(Sheet):
