@@ -38,27 +38,31 @@ PAGES=[ # who is in it, background sound, music, what happens, background sounds
 
 class Draw(Sheet):
     """Shapes in millimetres from the top-left of the page, with thick 'felt pen' outlines."""
+    bb=None  # when a list [x0,y0,x1,y1], every shape drawn also stretches it (used to measure characters)
+    def _bb(s,pts,pad=0):
+        if s.bb is None: return
+        for x,y in pts: s.bb[0]=min(s.bb[0],x-pad); s.bb[1]=min(s.bb[1],y-pad); s.bb[2]=max(s.bb[2],x+pad); s.bb[3]=max(s.bb[3],y+pad)
     def _style(s,fill,lw,stroke=INK):
         c=s.c; c.setLineWidth(lw*mm); c.setStrokeColor(stroke); c.setLineJoin(1); c.setLineCap(1)
         if fill is not None: c.setFillColor(fill)
     def poly(s,pts,fill=None,lw=.6,stroke=INK,close=True):
-        s._style(fill,lw,stroke); p=s.c.beginPath(); p.moveTo(pts[0][0]*mm,s.Y(pts[0][1]))
+        s._bb(pts,lw/2); s._style(fill,lw,stroke); p=s.c.beginPath(); p.moveTo(pts[0][0]*mm,s.Y(pts[0][1]))
         for x,y in pts[1:]: p.lineTo(x*mm,s.Y(y))
         if close: p.close()
         s.c.drawPath(p,stroke=1 if lw else 0,fill=1 if fill is not None else 0)
     def curve(s,pts,fill=None,lw=.6,stroke=INK,close=False):
         """pts: start, then groups of 3 (control, control, end) for smooth curves."""
-        s._style(fill,lw,stroke); p=s.c.beginPath(); p.moveTo(pts[0][0]*mm,s.Y(pts[0][1]))
+        s._bb(pts,lw/2); s._style(fill,lw,stroke); p=s.c.beginPath(); p.moveTo(pts[0][0]*mm,s.Y(pts[0][1]))
         for i in range(1,len(pts)-2,3): p.curveTo(*[v for q in pts[i:i+3] for v in (q[0]*mm,s.Y(q[1]))])
         if close: p.close()
         s.c.drawPath(p,stroke=1 if lw else 0,fill=1 if fill is not None else 0)
     def circ(s,x,y,r,fill=None,lw=.6,stroke=INK):
-        s._style(fill,lw,stroke); s.c.circle(x*mm,s.Y(y),r*mm,stroke=1 if lw else 0,fill=1 if fill is not None else 0)
+        s._bb([(x-r,y-r),(x+r,y+r)],lw/2); s._style(fill,lw,stroke); s.c.circle(x*mm,s.Y(y),r*mm,stroke=1 if lw else 0,fill=1 if fill is not None else 0)
     def oval(s,x,y,rx,ry,fill=None,lw=.6,stroke=INK):
-        s._style(fill,lw,stroke); s.c.ellipse((x-rx)*mm,s.Y(y+ry),(x+rx)*mm,s.Y(y-ry),stroke=1 if lw else 0,fill=1 if fill is not None else 0)
+        s._bb([(x-rx,y-ry),(x+rx,y+ry)],lw/2); s._style(fill,lw,stroke); s.c.ellipse((x-rx)*mm,s.Y(y+ry),(x+rx)*mm,s.Y(y-ry),stroke=1 if lw else 0,fill=1 if fill is not None else 0)
     def box(s,x,y,w,h,fill,lw=0,stroke=INK):
-        s._style(fill,lw,stroke); s.c.rect(x*mm,s.Y(y+h),w*mm,h*mm,stroke=1 if lw else 0,fill=1)
-    def ln(s,x0,y0,x1,y1,lw=.6,col=INK): s._style(None,lw,col); s.c.line(x0*mm,s.Y(y0),x1*mm,s.Y(y1))
+        s._bb([(x,y),(x+w,y+h)],lw/2); s._style(fill,lw,stroke); s.c.rect(x*mm,s.Y(y+h),w*mm,h*mm,stroke=1 if lw else 0,fill=1)
+    def ln(s,x0,y0,x1,y1,lw=.6,col=INK): s._bb([(x0,y0),(x1,y1)],lw/2); s._style(None,lw,col); s.c.line(x0*mm,s.Y(y0),x1*mm,s.Y(y1))
     def blob(s,parts,fill,lw=.6):
         """Overlapping circles with one outline round the outside (cloud, tree tops, bushes)."""
         for x,y,r in parts: s.circ(x,y,r,None,lw)
@@ -228,13 +232,26 @@ def header(d,st):
     d.write(24+d.c.stringWidth('Name: ','Helvetica-Bold',11)/mm,14.2,'Sample',13)
     d.write(110+d.c.stringWidth('Story: ','Helvetica-Bold',11)/mm,14.2,st.title,13)
 
+def fit(d,draw,x,y,w=86,h=52,m=2.5):
+    """Draw a character so all of it sits inside its box: measure it first, then shrink (never grow) and centre it."""
+    import io
+    from reportlab.pdfgen import canvas
+    probe=Draw(canvas.Canvas(io.BytesIO())); probe.bb=[1e9,1e9,-1e9,-1e9]; draw(probe,x+w/2,y)
+    x0,y0,x1,y1=probe.bb; k=min(1,(w-2*m)/(x1-x0),(h-2*m)/(y1-y0))
+    tx=x+w/2-k*(x0+x1)/2; ty=y+h/2-k*(y0+y1)/2
+    if k==1 and y0>=y+m and y1<=y+h-m: ty=0   # already fits: leave the feet where they were
+    if k==1 and x0>=x+m and x1<=x+w-m: tx=0
+    c=d.c; c.saveState(); from make_templates import H
+    c.translate(tx*mm,H*mm-ty*mm-k*H*mm); c.scale(k,k); draw(d,x+w/2,y); c.restoreState()
+    return k
+
 def cast(d,st):
     cast_page(d); header(d,st)
     d.whiteout(8,18,200,6.5)
     d.text(10,22.5,'EXAMPLE: draw only the character in each box. No sky, no grass, no background, so the app can cut it out cleanly.',8.5,True,RED)
     for i,(name,about,moves) in enumerate(st.cast):
         x,y=10+(i%3)*95.5,30+(i//3)*83
-        st.draw[i](d,x+43,y)
+        fit(d,st.draw[i],x,y)
         for m in moves: j=ANIM.index(m); d.check(x+j*86/4,y+52+1.5,4.5)
         d.write(x+11,y+63.6,name,11); d.write(x+20,y+70.6,about,10)
     d.note(10,107.2,['Each character is drawn once, here. The app puts them into every scene.'],8)
@@ -257,8 +274,8 @@ def stage(d,st,k,page):
 
 def build(make):
     from reportlab.pdfgen import canvas
-    import example_spooky, example_action, example_fantasy
-    for st in (KITE,example_spooky.STORY,example_action.STORY,example_fantasy.STORY):
+    import example_spooky, example_action, example_fantasy, example_underwater
+    for st in (KITE,example_spooky.STORY,example_action.STORY,example_fantasy.STORY,example_underwater.STORY):
         c=canvas.Canvas('templates/'+st.file,pagesize=(297*mm,210*mm)); c.setTitle('Cutout Animator story example: '+st.title); d=Draw(c)
         cast(d,st); c.showPage()
         for p,k in enumerate((0,1,2,2,3)): stage(d,st,k,p); c.showPage()
