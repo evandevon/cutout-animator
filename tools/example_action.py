@@ -80,12 +80,16 @@ def hills_tunnel(d,x,y):
     d.box(x,y,176,99,C('#a2d2ff')); cloud(d,50,38); cloud(d,140,44,.8)
     d.oval(150,110,70,50,C('#7fb069')); d.oval(40,118,60,30,C('#9bc87c'))
     d.box(x,y+82,176,17,C('#bfd98a'))
-    d.curve([(130,90),(130,72),(152,72),(152,90)],C('#2b2b2b'),.6,close=True)
-    d.poly([(127,92),(130,72),(152,72),(155,92)],None,.6)
-    rails=[(10,122,135,90),(10,112,147,90)]
-    for k in range(14):
-        t=k/13; ax=10+t*125; ay=124-t*32; d.ln(ax-4+t*2,ay+2-t,ax+10-t*3,ay-4+t*2,1,C('#8b5a2b'))
-    d.ln(10,121,134,90,.7,C('#495057')); d.ln(22,124,148,90,.7,C('#495057'))
+    d.poly([(126,92),(129,68),(153,68),(156,92)],C('#adb5bd'),.6)                 # stone tunnel mouth
+    for k in range(3): d.ln(127.5+k*.5,76+k*6,154.5-k*.5,76+k*6,.3,C('#8d99ae'))
+    d.curve([(131,92),(131,72),(151,72),(151,92)],C('#2b2b2b'),.6,close=True)
+    # the track: two rails narrowing into the distance, with sleepers straight across them, closer together far away
+    A0,A1,B0,B1=(4,110),(136,91),(42,128),(146,91)
+    L=lambda p,q,t:(p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t)
+    for k in range(17):
+        t=1-(1-k/16)**1.7; a,b=L(A0,A1,t),L(B0,B1,t); e=.12
+        d.ln(a[0]+(a[0]-b[0])*e,a[1]+(a[1]-b[1])*e,b[0]+(b[0]-a[0])*e,b[1]+(b[1]-a[1])*e,2.2*(1-t*.7),C('#8b5a2b'))
+    d.ln(*A0,*A1,.9,C('#495057')); d.ln(*B0,*B1,.9,C('#495057'))
     flowers(d,[(160,110,'#ffd60a'),(90,118,'#ef476f'),(176,118,'#ffd60a')])
 def canyon(d,x,y):
     d.box(x,y,176,99,C('#ffc8a2'))
