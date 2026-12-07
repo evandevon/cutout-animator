@@ -752,17 +752,17 @@ async function exportWebCodecs(scenes,total,audio,cw,ch,prog,Q){
   prog('Encoding sound…',.03); const chunks=await encodeAudio(audio,ac,ab);
   const mux=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:'avc',width:cw,height:ch},audio:{codec:ac.mux,numberOfChannels:2,sampleRate:audio.sampleRate},fastStart:'in-memory',firstTimestampBehavior:'offset'});
   chunks.forEach(({chunk,meta})=>mux.addAudioChunk(chunk,meta));
-  let err=null,got=0; const enc=new VideoEncoder({output:(c,m)=>{ got++; mux.addVideoChunk(c,m); },error:e=>err=e}); enc.configure({codec,width:cw,height:ch,bitrate,framerate:fps,...extra});
+  let err=null,got=0; const enc=new VideoEncoder({output:(c,m)=>{ got++; mux.addVideoChunk(c,m); },error:e=>err=e}); enc.configure({codec,width:cw,height:ch,bitrate,framerate:fps,alpha:'discard',...extra}); // every layer flattened into one solid picture
   const cn=document.createElement('canvas'); cn.width=cw;cn.height=ch; const c=cn.getContext('2d',{alpha:false}); c.imageSmoothingQuality='high'; const N=Math.ceil(total*fps);
   try{
-    for(let i=0;i<N;i++){ checkCancel(); if(err) throw err; frameAt(c,scenes,i/fps,cw); const f=new VideoFrame(cn,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)}); enc.encode(f,{keyFrame:i%key===0}); f.close(); await drain(enc,4,()=>err); if(i%3===0) await yieldNow(); if(i%10===0) prog('Making video… '+Math.round(i/N*100)+'%',.05+.93*i/N); }
+    for(let i=0;i<N;i++){ checkCancel(); if(err) throw err; frameAt(c,scenes,i/fps,cw); const f=new VideoFrame(cn,{alpha:'discard',timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)}); enc.encode(f,{keyFrame:i%key===0}); f.close(); await drain(enc,4,()=>err); if(i%3===0) await yieldNow(); if(i%10===0) prog('Making video… '+Math.round(i/N*100)+'%',.05+.93*i/N); }
     await enc.flush(); if(err) throw err; if(got<N) throw new Error('Some frames were lost.');
   }finally{ try{ enc.close(); }catch(_){} }
   mux.finalize(); window.__expStats={path:'webcodecs',frames:got,expected:N}; return {blob:new Blob([mux.target.buffer],{type:'video/mp4'}),ext:'mp4'};
 }
 async function exportRealtime(scenes,total,audio,cw,ch,prog,Q){ // older browsers without the encoders: the only way is to play it through once, with this tab showing
   if(document.hidden) throw HIDDEN;
-  const cn=document.createElement('canvas'); cn.width=cw;cn.height=ch; const c=cn.getContext('2d'),ac=Sound.audioCtx(); if(ac.state!=='running') try{ await ac.resume(); }catch(_){} const dst=ac.createMediaStreamDestination(),st=cn.captureStream(Q.fps); dst.stream.getAudioTracks().forEach(t=>st.addTrack(t));
+  const cn=document.createElement('canvas'); cn.width=cw;cn.height=ch; const c=cn.getContext('2d',{alpha:false}),ac=Sound.audioCtx(); if(ac.state!=='running') try{ await ac.resume(); }catch(_){} const dst=ac.createMediaStreamDestination(),st=cn.captureStream(Q.fps); dst.stream.getAudioTracks().forEach(t=>st.addTrack(t));
   const type=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t)); if(!type) throw new Error('This browser cannot record video.');
   const mr=new MediaRecorder(st,{mimeType:type,videoBitsPerSecond:Q.vb,audioBitsPerSecond:Q.ab}),parts=[]; mr.ondataavailable=e=>e.data.size&&parts.push(e.data); const done=new Promise(r=>mr.onstop=r);
   frameAt(c,scenes,0,cw); mr.start(1000); const s=ac.createBufferSource(); s.buffer=audio; s.connect(dst); const t0=ac.currentTime+.05; s.start(t0); let gaps=0,last=0,stop=null;
