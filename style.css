@@ -271,3 +271,6 @@ h3.libStory{grid-column:1/-1;margin:.6rem 0 .1rem;font-size:1rem}
 /* Preview: Stop, timer and Play all at the left of the timeline bar */
 #recBar.inTrim{flex:none;flex-wrap:nowrap;gap:.4rem}#recBar.inTrim #stopBtn{min-height:2.6rem;padding:.3rem .8rem}#recBar.inTrim #timer{font-size:1.3rem;min-width:3.2rem}#recBar.inTrim .meter{display:none}#recBar.inTrim #timer{order:1;width:3.6rem;min-width:3.6rem;text-align:center;font-variant-numeric:tabular-nums}#recBar.inTrim #playAllBtn{order:2}
 #trimPlay[hidden]+#trimMain[hidden]{display:none}
+/* holding for a menu: a gentle press-in, and no system callout or text selection on touch */
+.thumb,.pad,.padItem,.scene{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.thumb.holding,.pad.holding,.padItem.holding{transform:scale(.93);transition:transform .45s ease-in}

@@ -652,18 +652,42 @@ function tick(now){
 }
 
 /* ---------- UI lists ---------- */
+/* Hold for a menu (cutouts, backdrop photos, sound buttons): a press of about half a second opens it, so a tap still does
+   the usual thing and nothing gets deleted by accident. A mouse right-click or the keyboard's menu key opens it too.
+   Touchscreens (Windows especially) turn a long press into a "right-click"; that one is ignored here, because the hold
+   has already opened the menu, so the menu never opens twice or pops up in the middle of a drag. */
+let lastPtr='mouse'; document.addEventListener('pointerdown',e=>{ lastPtr=e.pointerType||'mouse'; },true);
+const realRightClick=e=>(e.pointerType||lastPtr)==='mouse';
+function holdMenu(el,open,when=()=>mode==='setup'){ let t=0,x0=0,y0=0,fired=0;
+  const go=()=>{ if(Date.now()-fired<800) return; fired=Date.now(); el.classList.remove('holding'); try{ navigator.vibrate&&navigator.vibrate(15); }catch(_){} open(); };
+  const end=()=>{ clearTimeout(t); el.classList.remove('holding'); };
+  el.addEventListener('pointerdown',e=>{ if(e.button>0||!when()) return; x0=e.clientX; y0=e.clientY; el.classList.add('holding'); clearTimeout(t); t=setTimeout(go,480); });
+  el.addEventListener('pointermove',e=>{ if(Math.hypot(e.clientX-x0,e.clientY-y0)>10) end(); });
+  for(const ev of ['pointerup','pointercancel','pointerleave']) el.addEventListener(ev,end);
+  el.addEventListener('click',e=>{ if(Date.now()-fired<800){ e.stopImmediatePropagation(); e.preventDefault(); } },true); // the release after a hold isn't a tap
+  el.addEventListener('contextmenu',e=>{ e.preventDefault(); if(when()&&realRightClick(e)) go(); });
+  el.addEventListener('keydown',e=>{ if(when()&&(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))){ e.preventDefault(); go(); } }); }
+async function cutoutMenu(id){ const a=project.assets[id]; if(!a) return; const v=await ask(a.name||'Cutout','',[['✏️ Edit','edit','primary'],['🗑 Delete','del','danger'],['Cancel',null]]);
+  if(v==='edit') editCutout(id); else if(v==='del') deleteCutout(id); }
+async function deleteCutout(id){ const used=project.scenes.some(s=>s.items.some(i=>i.assetId===id)); if(used&&!await ask('Remove this cutout?','It will disappear from every scene that uses it. You can Undo.',[['Keep it',null],['Remove',1,'danger']])) return;
+  checkpoint(); project.cast=project.cast.filter(c=>c!==id); project.scenes.forEach(s=>{ const gone=s.items.filter(i=>i.assetId===id).map(i=>i.id); unstickFrom(s,gone); s.items=s.items.filter(i=>i.assetId!==id); if(s.take) gone.forEach(g=>delete s.take.tracks[g]); }); selId=null; refreshAll(); dirty(); }
+async function backdropMenu(id,after){ const a=project.assets[id]; if(!a) return; const v=await ask(a.name||'Backdrop','',[['🗑 Delete','del','danger'],['Cancel',null]]); if(v!=='del') return;
+  const used=project.scenes.filter(s=>s.backdrop.type==='asset'&&s.backdrop.id===id).length; if(used&&!await ask('Remove this backdrop?',(used>1?used+' scenes use':'A scene uses')+' it. They get a plain sky instead. You can Undo.',[['Keep it',null],['Remove',1,'danger']])) return;
+  checkpoint(); project.backdrops=project.backdrops.filter(x=>x!==id); project.scenes.forEach(s=>{ if(s.backdrop.id===id) s.backdrop={type:'preset',id:'sky'}; }); refreshAll(); if(after) after(); dirty(); }
+async function padMenu(r){ const can=r.startsWith('asset:'),v=await ask(padName(r),'',[...(can?[['✏️ Edit','edit','primary']]:[]),['🙈 Hide on this scene','hide'],['🗑 Delete','del','danger'],['Cancel',null]]);
+  if(v==='edit') sfxEdit(r); else if(v==='hide'){ checkpoint(); cur().pads=(cur().pads||[]).filter(q=>q!==r); renderPads(); dirty(); toast('Hidden on this scene. Tick it in the Sounds tab to bring it back.',2200); }
+  else if(v==='del'){ checkpoint(); dropSound(r); renderPads(); dirty(); toast('Deleted. Undo brings it back.',1800); } }
 function thumbURL(a){ return a.__u||(a.__u=URL.createObjectURL(a.blob)); }
 function renderCast(){ const box=$('castList'); box.innerHTML=''; for(const id of project.cast){ const a=project.assets[id]; if(!a) continue; const b=document.createElement('button'); b.className='thumb'; b.setAttribute('aria-label','Put '+(a.name||'cutout')+' on stage'); const im=new Image(); im.src=thumbURL(a); im.alt=''; b.append(im);
     if(a.opacity!=null&&a.opacity<1){ im.style.opacity=Math.max(.3,a.opacity); const g=document.createElement('span'); g.className='ghost'; g.textContent='👻'; g.title=Math.round((1-a.opacity)*100)+'% see-through'; b.append(g); b.setAttribute('aria-label',b.getAttribute('aria-label')+', '+g.title); }
-    const x=document.createElement('span'); x.className='x'; x.textContent='×'; x.setAttribute('role','button'); x.setAttribute('aria-label','Delete cutout'); x.onclick=async ev=>{ ev.stopPropagation(); const used=project.scenes.some(s=>s.items.some(i=>i.assetId===id)); if(used&&!await ask('Remove this cutout?','It will disappear from every scene that uses it.',[['Keep it',null],['Remove',1,'danger']])) return; checkpoint(); project.cast=project.cast.filter(c=>c!==id); project.scenes.forEach(s=>{ const gone=s.items.filter(i=>i.assetId===id).map(i=>i.id); unstickFrom(s,gone); s.items=s.items.filter(i=>i.assetId!==id); if(s.take) gone.forEach(g=>delete s.take.tracks[g]); }); selId=null; refreshAll(); dirty(); }; b.append(x);
-    const ed=document.createElement('span'); ed.className='ed'; ed.textContent='✏️'; ed.title='Fix this cutout'; ed.setAttribute('role','button'); ed.tabIndex=0; ed.setAttribute('aria-label','Fix '+(a.name||'cutout')); ed.onclick=ev=>{ ev.stopPropagation(); editCutout(id); }; ed.onkeydown=ev=>{ if(ev.key==='Enter'||ev.key===' '){ ev.preventDefault(); ev.stopPropagation(); editCutout(id); } }; b.append(ed);
+    b.title='Tap to put it on stage. Hold for Edit and Delete.'; holdMenu(b,()=>cutoutMenu(id));
     b.onclick=()=>{ if(mode!=='setup') return; checkpoint(); placeCutout(a); updateItemBar(); refreshHint(); dirty(); }; box.append(b); } refreshHint(); }
 function refreshHint(){} // the empty-stage prompt is gone: the library and ＋ New scene cover it
 function renderBack(box=$('backList'),after){ const sc=cur(); box.innerHTML='';
   const add=(label,bd,paint,del)=>{ const b=document.createElement('button'); b.className='thumb'; const same=JSON.stringify(sc.backdrop)===JSON.stringify(bd); b.classList.toggle('on',same); b.setAttribute('aria-pressed',same); paint(b); const l=document.createElement('span'); l.className='lab'; l.textContent=label; b.append(l);
-    if(del){ const x=document.createElement('span'); x.className='x'; x.textContent='×'; x.setAttribute('aria-label','Delete backdrop'); x.onclick=ev=>{ ev.stopPropagation(); del(); }; b.append(x); }
+    if(del){ b.title='Tap to use it. Hold to delete it.'; holdMenu(b,del,()=>true); }
     b.onclick=()=>{ checkpoint(); cur().backdrop=bd; renderBack(); if(after) after(); dirty(); }; box.append(b); };
-  for(const id of project.backdrops){ const a=project.assets[id]; if(!a) continue; add(a.name||'Photo',{type:'asset',id},b=>{ const im=new Image(); im.src=thumbURL(a); im.alt=''; b.append(im); },()=>{ checkpoint(); project.backdrops=project.backdrops.filter(x=>x!==id); project.scenes.forEach(s=>{ if(s.backdrop.id===id) s.backdrop={type:'preset',id:'sky'}; }); refreshAll(); dirty(); }); }
+  for(const id of project.backdrops){ const a=project.assets[id]; if(!a) continue; add(a.name||'Photo',{type:'asset',id},b=>{ const im=new Image(); im.src=thumbURL(a); im.alt=''; b.append(im); },()=>backdropMenu(id,()=>{ if(box!==$('backList')) renderBack(box,after); })); }
   for(const id in PRESETS) add(PRESETS[id].name,{type:'preset',id},b=>{ const c=document.createElement('canvas'); c.width=160;c.height=90; const g=c.getContext('2d'); g.scale(160/W,90/H); drawBackdrop(g,{type:'preset',id}); b.append(c); });
   if(sc.backdrop.type==='color'&&box===$('backList')) $('backColor').value=sc.backdrop.color;
 }
@@ -683,8 +707,8 @@ function renderPads(){ const box=$('padRow'); box.innerHTML=''; renderPadList();
   for(const {k,icon,name} of Weather.KINDS){ const b=document.createElement('button'),on=wxOn(k); b.className='wx'+(on?' on':''); b.setAttribute('aria-pressed',on); b.title=name+(mode==='rec'?': tap to start or stop it':': tap to start the scene with '+name.toLowerCase()); b.innerHTML=`<span aria-hidden="true">${icon}</span><span class="wxName">${name}</span>`;
     b.onpointerdown=e=>{ e.preventDefault(); hitWeather(k,b); }; b.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); hitWeather(k,b); } }; wg.append(b); }
   box.append(wg);
-  scenePads().forEach((r,i)=>{ const b=document.createElement('button'); b.className='pad'; b.innerHTML=(i<9?`<kbd>${i+1}</kbd> `:'')+(isMine(r)?'🎤 ':'🔊 '); b.append(padName(r)); b.onpointerdown=e=>{ e.preventDefault(); hitPad(r); }; b.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); hitPad(r); } };
-    if(mode==='setup'){ const x=document.createElement('span'); x.className='trash'; x.textContent='🗑'; x.setAttribute('role','button'); x.setAttribute('aria-label','Hide the '+padName(r)+' button on this scene'); x.onpointerdown=e=>{ e.stopPropagation(); e.preventDefault(); }; x.onclick=e=>{ e.stopPropagation(); checkpoint(); cur().pads=(cur().pads||[]).filter(q=>q!==r); renderPads(); dirty(); toast('Hidden on this scene. Tick it in the Sounds tab to bring it back.',2200); }; b.append(x); }
+  scenePads().forEach((r,i)=>{ const b=document.createElement('button'); b.className='pad'; b.innerHTML=(i<9?`<kbd>${i+1}</kbd> `:'')+(isMine(r)?'🎤 ':'🔊 '); b.append(padName(r)); b.onpointerdown=e=>{ e.preventDefault(); if(mode!=='setup') hitPad(r); }; b.onclick=()=>{ if(mode==='setup') hitPad(r); }; b.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); hitPad(r); } }; // recording: plays the instant it's touched
+    if(mode==='setup'){ b.title='Tap to hear it. Hold for Edit, Hide and Delete.'; holdMenu(b,()=>padMenu(r)); }
     box.append(b); }); box.hidden=mode==='play'; document.querySelectorAll('#sfxLib input').forEach(c=>{ c.checked=project.pads.includes(refForLib(c.value)); }); resize(); }
 const refForLib=path=>{ const id=Object.keys(project.assets).find(k=>project.assets[k].libPath===path); return id?'asset:'+id:''; };
 const isMine=r=>{ const a=project.assets[r.slice(6)]; return !!(a&&a.mine); };
@@ -692,9 +716,8 @@ function renderPadList(){ const box=$('padList'); if(!box) return; box.innerHTML
   project.pads.forEach(r=>{ const row=document.createElement('div'); row.className='padItem'; const l=document.createElement('label'); l.className='check'; const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=on.includes(r); cb.setAttribute('aria-label','Show '+padName(r)+' as a button on this scene'); cb.onchange=()=>{ checkpoint(); const s=cur(); s.pads=(s.pads||[]).filter(x=>x!==r); if(cb.checked) s.pads.push(r); renderPads(); dirty(); };
     const n=document.createElement('span'); n.textContent=(isMine(r)?'🎤 ':'🔊 ')+padName(r); l.append(cb,n);
     const pl=document.createElement('button'); pl.className='small'; pl.textContent='▶'; pl.setAttribute('aria-label','Play '+padName(r)); pl.onclick=()=>hitPad(r);
-    const ed=document.createElement('button'); ed.className='small'; ed.textContent='✏️'; ed.setAttribute('aria-label','Rename or trim '+padName(r)); ed.onclick=()=>sfxEdit(r);
-    const d=document.createElement('button'); d.className='small'; d.textContent='🗑'; d.setAttribute('aria-label','Delete '+padName(r)); d.onclick=()=>{ checkpoint(); dropSound(r); renderPads(); dirty(); toast('Deleted. Undo brings it back.',1800); };
-    row.append(l,pl,ed,d); box.append(row); }); }
+    row.title='Hold for Edit and Delete'; holdMenu(row,()=>padMenu(r));
+    row.append(l,pl); box.append(row); }); }
 function dropSound(r){ project.pads=project.pads.filter(x=>x!==r); for(const s of project.scenes) if(s.pads) s.pads=s.pads.filter(x=>x!==r); }
 function addSound(r){ if(!project.pads.includes(r)) project.pads.push(r); const s=cur(); s.pads=s.pads||[]; if(!s.pads.includes(r)) s.pads.push(r); }
 async function hitPad(r){ const c=Sound.audioCtx(),at=mode==='rec'&&rec?recTime():null; try{ const b=await Sound.buffer(r,project.assets); if(!b) return; const s=c.createBufferSource(),g=c.createGain(); s.buffer=b; g.gain.value=project.mix.fx*mixGet(cur(),'fx'); s.connect(g); g.connect(Sound.master(c)); s.start(); if(at===null) quietFor(b.duration); if(at!==null&&mode==='rec'&&rec) rec.fx.push({t:r3(at),ref:r}); }catch(e){ toast("That sound couldn't be played."); } }
@@ -714,7 +737,7 @@ function renderScenes(){ if(sd) return; /* don't rebuild the strip under a finge
     if(s.stage&&STAGE_NAMES[s.stage]){ const g=document.createElement('span'); g.className='stg'; g.textContent=s.stage==='next'?'Next':STAGE_NAMES[s.stage]; b.append(g); b.setAttribute('aria-label',b.getAttribute('aria-label')+' '+STAGE_NAMES[s.stage]+'.'); }
     if(s.take){ const t=document.createElement('span'); t.className='tick'; const cl=clipOf(s); t.textContent=(cl.len<s.take.dur-.01?'✂ ':'')+fmt(cl.len); b.append(t); }
     b.onclick=()=>{ if(mode==='play'&&playing){ if(s.id!==curId||!playing.preview) previewOther(s); return; } if(mode!=='setup'||sceneDragged) return; const was=curId; curId=s.id; selId=null; refreshAll(); if(was!==s.id&&project.scenes.length>1) dragTip(); };
-    b.addEventListener('pointerdown',e=>sceneDown(e,b)); b.oncontextmenu=e=>{ e.preventDefault(); if(mode==='setup'&&e.pointerType!=='touch'&&!sd) sceneMenu(s); }; // right-click: the scene menu
+    b.addEventListener('pointerdown',e=>sceneDown(e,b)); b.oncontextmenu=e=>{ e.preventDefault(); if(mode==='setup'&&realRightClick(e)&&!(sd&&sd.on)) sceneMenu(s); }; // right-click: the scene menu
     b.onkeydown=e=>{ if(mode!=='setup') return; if(e.shiftKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){ e.preventDefault(); e.stopPropagation(); curId=s.id; moveScene(e.key==='ArrowLeft'?-1:1); $('sceneList').querySelector('.scene.on')?.focus(); } else if(e.key==='Delete'){ e.preventDefault(); e.stopPropagation(); curId=s.id; deleteScene(); } else if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){ e.preventDefault(); sceneMenu(s); } };
     box.append(b); });
   const add=document.createElement('button'); add.id='addScene'; add.innerHTML='<span class="plus" aria-hidden="true">＋</span> New scene'; add.title='Add a new scene'; add.setAttribute('aria-label','Add a new scene'); add.onclick=newScene; box.append(add);
