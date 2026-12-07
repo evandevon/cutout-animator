@@ -268,5 +268,5 @@ h3.libStory{grid-column:1/-1;margin:.6rem 0 .1rem;font-size:1rem}
 #mixCol .mixK input{writing-mode:vertical-lr;direction:rtl;width:1.9rem;flex:1 1 auto;min-height:3rem;height:auto;margin:0;accent-color:var(--accent);cursor:ns-resize;touch-action:none}
 #mixCol .mixK b{min-width:0;font-size:.72rem;color:#fff}
 /* Preview: Stop, timer and Play all at the left of the timeline bar */
-#recBar.inTrim{flex:none;flex-wrap:nowrap;gap:.4rem}#recBar.inTrim #stopBtn{min-height:2.6rem;padding:.3rem .8rem}#recBar.inTrim #timer{font-size:1.3rem;min-width:3.2rem}#recBar.inTrim .meter{display:none}#recBar.inTrim #timer{order:1}#recBar.inTrim #playAllBtn{order:2}
+#recBar.inTrim{flex:none;flex-wrap:nowrap;gap:.4rem}#recBar.inTrim #stopBtn{min-height:2.6rem;padding:.3rem .8rem}#recBar.inTrim #timer{font-size:1.3rem;min-width:3.2rem}#recBar.inTrim .meter{display:none}#recBar.inTrim #timer{order:1;width:3.6rem;min-width:3.6rem;text-align:center;font-variant-numeric:tabular-nums}#recBar.inTrim #playAllBtn{order:2}
 #trimPlay[hidden]+#trimMain[hidden]{display:none}

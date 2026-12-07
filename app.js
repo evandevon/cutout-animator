@@ -598,7 +598,7 @@ function trimWire(){
     else playing.t=t;
     trimPaint(); };
   const up=e=>{ if(!trimDrag||e.pointerId!==trimDrag.id) return; const D=trimDrag; trimDrag=null; if(!playing) return; const cl=clipOf(playing.scene);
-    if(D.kind==='out'){ toast('The video ends here. Playing the last 2 seconds.',2000); playFrom(Math.max(cl.a,cl.b-2)); } else if(D.kind==='in') playFrom(cl.a); else if(!D.was) playFrom(playing.t); else trimPaint(); };
+    if(D.kind==='out'){ playFrom(Math.max(cl.a,cl.b-2)); } else if(D.kind==='in') playFrom(cl.a); else if(!D.was) playFrom(playing.t); else trimPaint(); };
   track.addEventListener('pointerdown',e=>down(e,'seek')); $('trimIn').addEventListener('pointerdown',e=>down(e,'in')); $('trimOut').addEventListener('pointerdown',e=>down(e,'out'));
   for(const el of [track,$('trimIn'),$('trimOut')]){ el.addEventListener('pointermove',move); el.addEventListener('pointerup',up); el.addEventListener('pointercancel',up); }
   const key=(which)=>e=>{ if(!playing||!['ArrowLeft','ArrowRight'].includes(e.key)) return; e.preventDefault(); e.stopPropagation(); const d=e.key==='ArrowLeft'?-.1:.1,cl=clipOf(playing.scene); checkpoint();
@@ -611,7 +611,7 @@ function tick(now){
   rafId=requestAnimationFrame(tick); perfFrame((now-lastTick)/1000||.016); const dt=Math.min(.1,(now-lastTick)/1000||.016); lastTick=now;
   if(mode==='rec'&&rec){ const t=recTime(); if(t>=0){ sample(t,dt); $('timer').textContent=fmt(t); } }
   paintMeter(); teachTick(now);
-  if(mode==='play'&&playing&&playing.preview){ if(!playing.paused&&!trimDrag) playing.t=Math.max(0,Sound.audioCtx().currentTime-playing.t0); const over=playing.t>=playing.end,before=playing.t<playing.start-.01,note=over||before; if(note!==!!playing.over){ playing.over=note; $('timer').classList.toggle('note',note); } $('timer').textContent=over?(playing.scene.take?'🎬 Video ends here':'Not recorded yet'):before?'✂ Cut from the video':fmt(playing.t-playing.start); if(!playing.paused) trimPaint(); }
+  if(mode==='play'&&playing&&playing.preview){ if(!playing.paused&&!trimDrag) playing.t=Math.max(0,Sound.audioCtx().currentTime-playing.t0); $('timer').textContent=fmt(playing.scene.take?clamp(playing.t-playing.start,0,Math.max(0,playing.end-playing.start)):playing.t); if(!playing.paused) trimPaint(); }
   else if(mode==='play'&&playing){ playing.t=Sound.audioCtx().currentTime-playing.t0; $('timer').textContent=fmt(playing.t-playing.start); if(playing.t>=playing.end&&!playing.ended){ playing.ended=true; stopAudio=null; playNext(); } if(playing&&playing.ended) playing.t=playing.end; }
   render();
 }
