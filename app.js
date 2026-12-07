@@ -542,7 +542,7 @@ function playFrom(t){ const P=playing; if(!P) return; if(stopAudio){ stopAudio()
 // During Preview: preview the tapped scene. During Play all: carry on playing from the tapped scene.
 function previewOther(s){ if(stopAudio){ stopAudio(); stopAudio=null; } playing=null; playQueue=playPreview?[s]:project.scenes.slice(project.scenes.indexOf(s)).filter(inVideo); if(!playQueue.length) playQueue=[s]; playNext(); }
 function pausePlay(){ const P=playing; if(!P||P.paused) return; if(stopAudio){ stopAudio(); stopAudio=null; } P.paused=true; trimPaint(); }
-function stopPlay(){ Sound.wake(60,true); $('timer').classList.remove('note'); if(playRel){ playRel(); playRel=null; } if(stopAudio){ stopAudio(); stopAudio=null; } playing=null; playQueue=[]; mode='setup'; $('trimBar').hidden=true; setLive(false); refreshAll(); }
+function stopPlay(){ Sound.wake(60,true); $('timer').classList.remove('note'); if(playRel){ playRel(); playRel=null; } if(stopAudio){ stopAudio(); stopAudio=null; } playing=null; playQueue=[]; mode='setup'; $('trimBar').hidden=true; recBarTo(false); setLive(false); refreshAll(); }
 
 /* ---------- preview timeline: trim the start and end, and boost quiet voices ---------- */
 let trimDrag=null,volCk=false;
@@ -572,8 +572,14 @@ function mixRow(s){ const sp=mixSpace(),vert=sp.w>=2*46,row=vert?$('mixCol'):$('
     r.onchange=()=>{ volCk=false; };
     l.innerHTML=`<span class="mixIcon" aria-hidden="true">${icon}</span><span class="lab2">${name}</span>`; l.append(r,val); row.append(l); }
   row.hidden=!row.children.length; if(vert) placeMix(); return row.children.length; }
-function trimShow(){ const P=playing; volCk=false; const n=P&&P.preview?mixRow(P.scene):0,take=!!(P&&P.preview&&P.scene.take),on=take||(n>0&&!$('mixRow').hidden);
-  if(!(P&&P.preview)) $('mixCol').hidden=true;
+/* In Preview, Stop, the timer and Play all sit at the left of the timeline bar instead of on a line of their own
+   under the stage, so the stage gets that room. They go back to their usual place for recording and Play all. */
+let recHome=null;
+function recBarTo(pv){ const rb=$('recBar'); if(!recHome) recHome={parent:rb.parentNode,next:rb.nextSibling};
+  if(pv){ if(rb.parentNode!==$('trimBar')) $('trimBar').prepend(rb); } else if(rb.parentNode!==recHome.parent) recHome.parent.insertBefore(rb,recHome.next);
+  rb.classList.toggle('inTrim',pv); }
+function trimShow(){ const P=playing; volCk=false; const pv=!!(P&&P.preview),n=pv?mixRow(P.scene):0,take=!!(pv&&P.scene.take),on=pv;
+  recBarTo(pv); if(!pv) $('mixCol').hidden=true;
   $('trimBar').hidden=!on; $('trimPlay').hidden=$('trimMain').hidden=!take; if(take) trimPaint(); placeMix(); }
 function trimPaint(){ const P=playing; if(!P||!P.scene.take||$('trimBar').hidden) return; const T=P.scene.take,d=T.dur||1,cl=clipOf(P.scene),pc=v=>clamp(v/d,0,1)*100+'%';
   $('trimKeep').style.left=pc(cl.a); $('trimKeep').style.width=(cl.len/d*100)+'%'; $('trimIn').style.left=pc(cl.a); $('trimOut').style.left=pc(cl.b); $('trimHead').style.left=pc(Math.min(P.t,d));
