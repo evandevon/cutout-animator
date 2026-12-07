@@ -693,10 +693,21 @@ function refreshAll(){ $('projName').value=project.name; $('shadowToggle').check
 const extOf=b=>({'image/png':'png','image/jpeg':'jpg','audio/wav':'wav','audio/mpeg':'mp3','audio/mp4':'m4a','audio/ogg':'ogg'}[b.type]||'bin');
 const safeName=()=>(project.name||'animation').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'_')||'animation';
 const APPLE_TOUCH=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+/* Saving or making a video while the project still has the default name asks for a real one first,
+   so the files don't all come out as My_animation. OK stays greyed out until the name is changed. */
+const DEFAULT_NAME='My animation',unnamed=n=>!String(n||'').trim()||String(n).trim().toLowerCase()===DEFAULT_NAME.toLowerCase();
+async function needName(why){ if(!unnamed(project.name)) return true;
+  const inp=$('askInput'); inp.maxLength=60; inp.placeholder='e.g. The Kite in the Tree';
+  const p=ask('Name your project first','Give your story its own name before you '+why+'. It goes on the file, so you can find it later.',[['Cancel',null],['OK','__input','primary']],'');
+  const ok=$('askBtns').querySelector('.primary'),check=()=>{ ok.disabled=unnamed(inp.value); }; check();
+  inp.oninput=check; inp.onkeydown=e=>{ if(e.key==='Enter'&&!ok.disabled){ e.preventDefault(); ok.click(); } };
+  const v=await p; inp.oninput=inp.onkeydown=null; inp.placeholder='';
+  if(v==null||unnamed(v)) return false;
+  project.name=v.trim(); $('projName').value=project.name; dirty(); return true; }
 function saveDownload(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),60000); }
 function usedAssets(){ const u=new Set([...project.cast,...project.backdrops]); const ref=r=>{ if(r&&r.startsWith('asset:')) u.add(r.slice(6)); }; project.pads.forEach(ref);
   for(const s of project.scenes){ if(s.backdrop.type==='asset') u.add(s.backdrop.id); ref(s.ambience); ref(s.music); s.items.forEach(i=>u.add(i.assetId)); if(s.script) u.add(s.script); if(s.take){ (s.take.voices||[]).forEach(v=>u.add(v.assetId)); (s.take.fx||[]).forEach(f=>ref(f.ref)); } } for(const id of [...u]){ const a=project.assets[id]; if(a&&a.src) u.add(a.src.id); } return u; }
-async function saveProject(){ toast('Saving…',60000); const z=new JSZip(),meta={},used=usedAssets();
+async function saveProject(){ if(!await needName('save it')) return; toast('Saving…',60000); const z=new JSZip(),meta={},used=usedAssets();
   for(const id of used){ const a=project.assets[id]; if(!a) continue; const file='assets/'+id+'.'+extOf(a.blob); z.file(file,a.blob); meta[id]={id,mine:a.mine,libId:a.libId,kind:a.kind,name:a.name,w:a.w,h:a.h,file,type:a.blob.type,libPath:a.libPath,userSound:a.userSound,src:a.src,opacity:a.opacity}; }
   const {assets,...rest}=project; z.file('project.json',JSON.stringify({app:'cutout-animator',...rest,assets:meta}));
   const blob=await z.generateAsync({type:'blob',compression:'STORE'}); const d=new Date(),st=d.toISOString().slice(0,10)+'_'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0');
@@ -958,7 +969,7 @@ function wire(){
   $('newBtn').onclick=async()=>{ $('menuDlg').close(); if(!await ask('Start a new project?','Anything you have not saved as a project file will be lost.',[['Cancel',null],['Start new',1,'danger']])) return; await adopt(newProject()); undoStack=[]; redoStack=[]; refreshAll(); autosave(); };
   $('saveBtn').onclick=saveProject; $('openBtn').onclick=()=>{ $('menuDlg').close(); $('openInput').click(); }; $('openInput').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f) openProject(f); };
   $('scriptView').onclick=()=>$('scriptView').hidden=true; $('tplBtn').onclick=()=>{ $('menuDlg').close(); Template.open(); }; $('menuBtn').onclick=()=>$('menuDlg').showModal(); $('menuClose').onclick=()=>$('menuDlg').close(); $('helpBtn').onclick=()=>{ $('menuDlg').close(); $('helpDlg').showModal(); }; $('helpClose').onclick=()=>$('helpDlg').close();
-  $('exportBtn').onclick=()=>{ const ss=project.scenes.filter(inVideo); if(!ss.length){ toast('Record a scene first.'); return; } const skipped=project.scenes.length-ss.length; $('expInfo').textContent=`${ss.length} scene${ss.length>1?'s':''}, ${fmt(ss.reduce((a,s)=>a+clipOf(s).len,0))} long.`+(skipped?` ${skipped} scene${skipped>1?'s have':' has'} no recording (or one too short to see) and will be skipped.`:''); $('expKindWrap').hidden=ss.length<2; renderQual(ss.reduce((a,s)=>a+clipOf(s).len,0)); document.querySelector('input[name=expKind][value=all]').checked=true; $('expSetup').hidden=false; $('expRun').hidden=true; $('expDone').hidden=true; $('exportDlg').showModal(); expRel=quiet(); };
+  $('exportBtn').onclick=async()=>{ const ss=project.scenes.filter(inVideo); if(!ss.length){ toast('Record a scene first.'); return; } if(!await needName('make the video')) return; const skipped=project.scenes.length-ss.length; $('expInfo').textContent=`${ss.length} scene${ss.length>1?'s':''}, ${fmt(ss.reduce((a,s)=>a+clipOf(s).len,0))} long.`+(skipped?` ${skipped} scene${skipped>1?'s have':' has'} no recording (or one too short to see) and will be skipped.`:''); $('expKindWrap').hidden=ss.length<2; renderQual(ss.reduce((a,s)=>a+clipOf(s).len,0)); document.querySelector('input[name=expKind][value=all]').checked=true; $('expSetup').hidden=false; $('expRun').hidden=true; $('expDone').hidden=true; $('exportDlg').showModal(); expRel=quiet(); };
   $('exportDlg').addEventListener('close',()=>{ if(expRel){ expRel(); expRel=null; } });
   $('expCancelRun').onclick=()=>{ expCancel=true; $('expCancelRun').disabled=true; $('expStatus').textContent='Stopping…'; }; $('exportDlg').addEventListener('cancel',e=>{ if(!$('expRun').hidden) e.preventDefault(); }); $('expZip').onclick=downloadZip;
   $('expCancel').onclick=$('expClose').onclick=()=>{ $('expVideo').pause(); $('exportDlg').close(); }; $('expGo').onclick=runExport;
