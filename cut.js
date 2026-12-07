@@ -94,9 +94,10 @@ const Cut = (() => {
     for(let i=0,q=0;i<W*H;i++,q+=4) if(kept(i)){ d.data[q]=pix[q]*whiteGain;d.data[q+1]=pix[q+1]*whiteGain;d.data[q+2]=pix[q+2]*whiteGain;d.data[q+3]=255; }
     m.putImageData(d,0,0); }
     cx.setTransform(1,0,0,1,0,0); cx.clearRect(0,0,cv.width,cv.height);
-    const sq=Math.ceil(12*view.dpr); for(let y=0;y<cv.height;y+=sq)for(let x=0;x<cv.width;x+=sq){ cx.fillStyle=((x+y)/sq)%2?'#cfe8e8':'#fff'; cx.fillRect(x,y,sq,sq); }
+    if(mode==='backdrop') cx.drawImage(src,0,0,cv.width,cv.height); // a backdrop is the whole photo: nothing is cut away, so no see-through checks
+    else { const sq=Math.ceil(12*view.dpr); for(let y=0;y<cv.height;y+=sq)for(let x=0;x<cv.width;x+=sq){ cx.fillStyle=((x+y)/sq)%2?'#cfe8e8':'#fff'; cx.fillRect(x,y,sq,sq); }
     cx.globalAlpha=.38; cx.drawImage(src,0,0,cv.width,cv.height); cx.globalAlpha=1; // faint original, so you can see what Add will bring back
-    cx.globalAlpha=1-see()/100; cx.drawImage(maskCv,0,0,cv.width,cv.height); cx.globalAlpha=1; // shown as see-through as it will be
+    cx.globalAlpha=1-see()/100; cx.drawImage(maskCv,0,0,cv.width,cv.height); cx.globalAlpha=1; } // shown as see-through as it will be
     if(stroke&&tool==='lasso'&&stroke.pts.length>1){ cx.beginPath(); stroke.pts.forEach((p,i)=>{ const X=p[0]*view.k,Y=p[1]*view.k; i?cx.lineTo(X,Y):cx.moveTo(X,Y); }); cx.strokeStyle='#e0301e'; cx.lineWidth=3*view.dpr; cx.setLineDash([10*view.dpr,6*view.dpr]); cx.stroke(); cx.setLineDash([]); }
     if(hover&&(tool==='erase'||tool==='restore')){ const R=+$('brush').value/2*view.dpr,X=hover[0]*view.k,Y=hover[1]*view.k; cx.beginPath(); cx.arc(X,Y,R,0,7); cx.lineWidth=3*view.dpr; cx.strokeStyle='#fff'; cx.stroke(); cx.lineWidth=1.5*view.dpr; cx.strokeStyle=tool==='erase'?'#e0301e':'#0b6e6e'; cx.setLineDash([5*view.dpr,4*view.dpr]); cx.stroke(); cx.setLineDash([]); }
   }

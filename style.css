@@ -6,7 +6,7 @@ html{font-size:clamp(15px,.8vw + 5.5px,32px)}
 html.bigUI{font-size:clamp(20px,1.15vw + 7px,44px)}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-html,body{height:100%;margin:0;background:var(--paper);color:var(--ink);overscroll-behavior:none;overflow:hidden}
+html,body{height:100%;margin:0;background:var(--paper);color:var(--ink);overscroll-behavior:none;overflow:hidden;touch-action:pan-x pan-y} /* fingers can scroll lists but never zoom the page */
 body{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;height:100dvh;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 button,.btn{font:inherit;font-weight:700;font-size:1rem;min-height:var(--tap);padding:.4rem .75rem;background:var(--card);color:var(--ink);border:2px solid var(--line);border-radius:.8rem;box-shadow:2px 3px 0 var(--line);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:.35rem;touch-action:manipulation;white-space:nowrap}
 button:active:not(:disabled){transform:translate(2px,2px);box-shadow:none}
@@ -246,3 +246,7 @@ dialog.full[open]{display:flex;flex-direction:column;gap:.5rem}
 /* 👻 see-through slider in the cutout editor */
 .seeRow{display:flex;align-items:center;gap:.5rem}.seeRow input{flex:1}#seeVal{min-width:2.6rem;text-align:right}
 .thumb .ghost{position:absolute;left:3px;bottom:2px;font-size:.85rem;line-height:1;pointer-events:none}
+
+/* the library's Backdrops tab */
+#libGrid.backs{display:block}#libGrid.backs .grid{grid-template-columns:repeat(auto-fill,minmax(clamp(9rem,18vw,16rem),1fr))}
+.libPhoto{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.2rem;background:#fff}.libPhoto .big{font-size:1.8rem}.libPhoto .lab{position:static;background:none;color:var(--ink);font-weight:700}

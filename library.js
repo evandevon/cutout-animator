@@ -166,10 +166,13 @@ const Library=(()=>{
   async function toCutout(item){ const cv=await raster(item,900); const blob=await new Promise(r=>cv.toBlob(r,'image/png')); return {blob,w:cv.width,h:cv.height}; }
 
   /* ---- picker ---- */
-  const $=id=>document.getElementById(id); let cat='People',onPick=null;
-  function render(){ const tabs=$('libTabs'),grid=$('libGrid'); tabs.innerHTML=''; for(const n of CATS){ const b=document.createElement('button'); b.textContent=n; b.className=n===cat?'on':''; b.setAttribute('aria-pressed',n===cat); b.onclick=()=>{ cat=n; render(); }; tabs.append(b); }
-    grid.innerHTML=''; grid.scrollTop=0; for(const it of items.filter(i=>i.cat===cat)){ const b=document.createElement('button'); b.className='libItem'; b.setAttribute('aria-label','Add '+it.name); const im=new Image(); im.alt=''; im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(it.svg); const s=document.createElement('span'); s.textContent=it.name; b.append(im,s); b.onclick=async()=>{ b.classList.add('added'); await onPick(it); }; grid.append(b); } }
-  function open(){ render(); $('libDlg').showModal(); }
-  function init(o){ onPick=o.onPick; $('libClose').onclick=()=>$('libDlg').close(); }
+  const $=id=>document.getElementById(id); let cat='People',onPick=null,backdrops=null;
+  const tabNames=()=>backdrops?['Backdrops',...CATS]:CATS;
+  function render(){ const tabs=$('libTabs'),grid=$('libGrid'); tabs.innerHTML=''; $('libHint').textContent=cat==='Backdrops'?'Tap a backdrop for this scene. Then pick characters and things from the other tabs.':'Tap as many as you like. They go straight onto the stage.';
+    for(const n of tabNames()){ const b=document.createElement('button'); b.textContent=n; b.className=n===cat?'on':''; b.setAttribute('aria-pressed',n===cat); b.onclick=()=>{ cat=n; render(); }; tabs.append(b); }
+    grid.innerHTML=''; grid.scrollTop=0; grid.classList.toggle('backs',cat==='Backdrops'); if(cat==='Backdrops'){ backdrops(grid,render); return; }
+    for(const it of items.filter(i=>i.cat===cat)){ const b=document.createElement('button'); b.className='libItem'; b.setAttribute('aria-label','Add '+it.name); const im=new Image(); im.alt=''; im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(it.svg); const s=document.createElement('span'); s.textContent=it.name; b.append(im,s); b.onclick=async()=>{ b.classList.add('added'); await onPick(it); }; grid.append(b); } }
+  function open(c){ if(c&&tabNames().includes(c)) cat=c; else if(cat==='Backdrops') cat='People'; render(); $('libDlg').showModal(); }
+  function init(o){ onPick=o.onPick; backdrops=o.backdrops||null; $('libClose').onclick=()=>$('libDlg').close(); }
   return {init,open,items,CATS,toCutout};
 })();

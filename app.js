@@ -574,13 +574,13 @@ function renderCast(){ const box=$('castList'); box.innerHTML=''; for(const id o
     const ed=document.createElement('span'); ed.className='ed'; ed.textContent='✏️'; ed.title='Fix this cutout'; ed.setAttribute('role','button'); ed.tabIndex=0; ed.setAttribute('aria-label','Fix '+(a.name||'cutout')); ed.onclick=ev=>{ ev.stopPropagation(); editCutout(id); }; ed.onkeydown=ev=>{ if(ev.key==='Enter'||ev.key===' '){ ev.preventDefault(); ev.stopPropagation(); editCutout(id); } }; b.append(ed);
     b.onclick=()=>{ if(mode!=='setup') return; checkpoint(); placeCutout(a); updateItemBar(); refreshHint(); dirty(); }; box.append(b); } refreshHint(); }
 function refreshHint(){ $('emptyHint').hidden=!!cur().items.length||mode!=='setup'||!!cur().take; }
-function renderBack(){ const box=$('backList'),sc=cur(); box.innerHTML='';
+function renderBack(box=$('backList'),after){ const sc=cur(); box.innerHTML='';
   const add=(label,bd,paint,del)=>{ const b=document.createElement('button'); b.className='thumb'; const same=JSON.stringify(sc.backdrop)===JSON.stringify(bd); b.classList.toggle('on',same); b.setAttribute('aria-pressed',same); paint(b); const l=document.createElement('span'); l.className='lab'; l.textContent=label; b.append(l);
     if(del){ const x=document.createElement('span'); x.className='x'; x.textContent='×'; x.setAttribute('aria-label','Delete backdrop'); x.onclick=ev=>{ ev.stopPropagation(); del(); }; b.append(x); }
-    b.onclick=()=>{ checkpoint(); cur().backdrop=bd; renderBack(); dirty(); }; box.append(b); };
+    b.onclick=()=>{ checkpoint(); cur().backdrop=bd; renderBack(); if(after) after(); dirty(); }; box.append(b); };
   for(const id of project.backdrops){ const a=project.assets[id]; if(!a) continue; add(a.name||'Photo',{type:'asset',id},b=>{ const im=new Image(); im.src=thumbURL(a); im.alt=''; b.append(im); },()=>{ checkpoint(); project.backdrops=project.backdrops.filter(x=>x!==id); project.scenes.forEach(s=>{ if(s.backdrop.id===id) s.backdrop={type:'preset',id:'sky'}; }); refreshAll(); dirty(); }); }
   for(const id in PRESETS) add(PRESETS[id].name,{type:'preset',id},b=>{ const c=document.createElement('canvas'); c.width=160;c.height=90; const g=c.getContext('2d'); g.scale(160/W,90/H); drawBackdrop(g,{type:'preset',id}); b.append(c); });
-  if(sc.backdrop.type==='color') $('backColor').value=sc.backdrop.color;
+  if(sc.backdrop.type==='color'&&box===$('backList')) $('backColor').value=sc.backdrop.color;
 }
 function fillSelect(sel,builtin,prefix,val){ sel.innerHTML=''; const o=(v,t)=>{ const e=document.createElement('option'); e.value=v; e.textContent=t; sel.append(e); }; o('','None'); for(const k in builtin) o(prefix+':'+k,builtin[k]); for(const id in project.assets){ const a=project.assets[id]; if(a.kind==='audio'&&a.userSound) o('asset:'+id,a.name); } sel.value=val||''; }
 function renderSoundTab(){ const s=cur(); fillSelect($('ambSel'),Sound.AMBIENCE,'syn',s.ambience); fillSelect($('musSel'),Sound.MUSIC,'mus',s.music);
@@ -636,7 +636,7 @@ function renderScenes(){ if(sd) return; /* don't rebuild the strip under a finge
   const con=document.createElement('button'); con.id='contScene'; const ci=project.scenes.indexOf(cur())+1; con.title='Make a copy of scene '+ci+' (cutouts, recording and sounds), straight after it'; con.setAttribute('aria-label','Copy scene '+ci);
   const mini=document.createElement('span'); mini.className='mini'; const mc=document.createElement('canvas'); mc.width=96; mc.height=54; drawThumb(mc,cur()); const mn=document.createElement('span'); mn.className='num'; mn.textContent=ci; mini.append(mc,mn);
   const ml=document.createElement('span'); ml.textContent='⧉ Copy scene'; con.append(mini,ml); con.disabled=mode!=='setup'; con.onclick=copyScene; box.append(con);
-  const add=document.createElement('button'); add.id='addScene'; add.innerHTML='<span class="plus" aria-hidden="true">＋</span> Blank'; add.title='Add a new blank scene'; add.setAttribute('aria-label','Add a blank scene'); add.onclick=addScene; box.append(add);
+  const add=document.createElement('button'); add.id='addScene'; add.innerHTML='<span class="plus" aria-hidden="true">＋</span> New scene'; add.title='Add a new scene'; add.setAttribute('aria-label','Add a new scene'); add.onclick=newScene; box.append(add);
   box.scrollLeft=keep; }
 /* A copy goes straight after the original, with everything in it: cutouts, recording, sounds. */
 function copyScene(){ if(mode!=='setup') return; checkpoint(); const s=cur(),c=JSON.parse(JSON.stringify(s)),ids=new Map(); c.id=uid();
@@ -664,6 +664,10 @@ window.addEventListener('pointerup',sceneUp); window.addEventListener('pointerca
 $('sceneList').addEventListener('touchmove',e=>{ if(sd&&sd.on) e.preventDefault(); },{passive:false});
 function showCurrentScene(){ const on=$('sceneList').querySelector('.scene.on'); if(on) on.scrollIntoView({block:'nearest',inline:'nearest'}); }
 function continueStory(){ if(mode!=='setup') return; checkpoint(); const prev=cur(),end=prev.take?clipOf(prev).b:0,n=blankScene(project.scenes.length+1); n.backdrop={...prev.backdrop}; n.ambience=prev.ambience; n.music=prev.music; for(const k of ['shadow','tod','sea']) if(prev[k]!=null) n[k]=prev[k]; n.pads=[...(prev.pads||[])]; const ids=new Map(prev.items.map(i=>[i.id,uid()])); n.items=prev.items.map(it=>{ const q=poseAt(it,prev.take,end); return {id:ids.get(it.id),...(it.link&&ids.has(it.link)?{link:ids.get(it.link)}:{}),assetId:it.assetId,x:q.x,y:q.y,s:q.s,r:q.r,flip:!!q.flip,anim:it.anim||null,fixed:!!it.fixed,...(it.loop?{loop:JSON.parse(JSON.stringify(it.loop))}:{})}; }); project.scenes.splice(project.scenes.indexOf(prev)+1,0,n); curId=n.id; selId=null; refreshAll(); showCurrentScene(); dirty(); toast('New scene: carry on from where the last one finished.'); }
+/* A new scene: from filled-in templates (scanned), or blank, then straight into the library to choose a backdrop and characters. */
+async function newScene(){ if(mode!=='setup') return;
+  const how=await ask('New scene','How do you want to make it?',[['📄 New scene from template','tpl','primary'],['⬜ New blank scene','blank'],['Cancel',null]]);
+  if(how==='tpl') Template.open(); else if(how==='blank'){ addScene(); Library.open('Backdrops'); } }
 function addScene(){ if(mode!=='setup') return; checkpoint(); const n=blankScene(project.scenes.length+1); if(cur().shadow) n.shadow=true; project.scenes.push(n); curId=n.id; selId=null; refreshAll(); showCurrentScene(); dirty(); }
 function updateItemBar(){ const it=sel(); $('itemBar').hidden=!it||mode!=='setup'; if(it){ $('itEdge').classList.toggle('on',!!it.edge); $('itEdge').setAttribute('aria-pressed',!!it.edge); { const L=$('itLight'); L.classList.toggle('on',!!it.light); L.setAttribute('aria-pressed',!!it.light); } { const f=$('itFixed'); f.classList.toggle('on',!!it.fixed); f.setAttribute('aria-pressed',!!it.fixed); const l=$('itLink'),m=it.link&&cur().items.find(i=>i.id===it.link); l.classList.toggle('on',!!m); l.innerHTML=m?'🔗<span class="lab2"> Unstick</span>':'🔗<span class="lab2"> Stick to…</span>'; l.setAttribute('aria-label',m?'Stuck to '+nameOf(m)+'. Press to unstick':'Stick to another cutout'); l.title=m?'Stuck to '+nameOf(m)+'. Press to unstick.':'Make this follow another cutout'; } document.querySelectorAll('[data-anim]').forEach(b=>{ const on=it.anim===b.dataset.anim; b.classList.toggle('on',on); b.setAttribute('aria-pressed',on); }); const l=$('itLoop'),has=!!it.loop; $('itLoopRedo').hidden=!has; l.innerHTML=has?(it.loop.on?'🔁<span class="lab2"> Move: on</span>':'🔁<span class="lab2"> Move: off</span>'):'🔁<span class="lab2"> Teach a move</span>'; l.classList.toggle('on',has&&it.loop.on); l.setAttribute('aria-label',has?(it.loop.on?'Looping move is on':'Looping move is off'):'Teach a looping move'); } }
 function refreshTransport(){ const s=cur(),any=project.scenes.some(x=>x.take); $('playBtn').hidden=false; $('layerBtn').hidden=!s.take; $('playAllBtn').hidden=project.scenes.filter(x=>x.take).length<2; $('recBtn').lastChild.textContent=s.take?' Redo':' Record'; }
@@ -701,9 +705,21 @@ async function drain(enc,limit,getErr){ // wait for the encoder to catch up: thi
     else await yieldNow();
     if(performance.now()-start>120000) throw new Error('The video encoder stopped responding.'); if(++spins%64===0) await yieldNow(); }
 }
-async function encodeAudio(buf,choice,ab=128000){ const out=[]; let err=null; const n=buf.numberOfChannels,sr=buf.sampleRate,e=new AudioEncoder({output:(chunk,meta)=>out.push({chunk,meta}),error:x=>err=x}); e.configure({codec:choice.enc,sampleRate:sr,numberOfChannels:n,bitrate:ab});
+async function encodeAudio(buf,choice,ab=128000){ const out=[]; let err=null; const n=buf.numberOfChannels,sr=buf.sampleRate,e=new AudioEncoder({output:(chunk,meta)=>out.push({chunk,meta}),error:x=>err=x}); e.configure({codec:choice.enc,sampleRate:sr,numberOfChannels:n,bitrate:ab,...(choice.mux==='aac'?{aac:{format:'aac'}}:{})});
   const ch=[...Array(n).keys()].map(i=>buf.getChannelData(i)); for(let s=0;s<buf.length;s+=1024){ checkCancel(); if(err) throw err; const len=Math.min(1024,buf.length-s),pl=new Float32Array(len*n); ch.forEach((c,i)=>pl.set(c.subarray(s,s+len),i*len)); const d=new AudioData({format:'f32-planar',sampleRate:sr,numberOfFrames:len,numberOfChannels:n,timestamp:Math.round(s/sr*1e6),data:pl}); try{ e.encode(d); }finally{ d.close(); } await drain(e,10,()=>err); if(s%(1024*64)===0) await yieldNow(); }
-  await e.flush(); e.close(); if(err) throw err; if(!out.length) throw new Error('no audio'); return out; }
+  await e.flush(); e.close(); if(err) throw err; if(!out.length) throw new Error('no audio'); return choice.mux==='aac'?fixAac(out,sr,n):out; }
+/* Safari's AAC encoder labels its audio wrongly (WebKit bug 302253: wrong audio type and sample rate in the
+   decoder description), so players can't decode the sound and the video comes out silent. We know exactly
+   what we asked for, so write the description ourselves: AAC-LC, this sample rate, this many channels.
+   If an encoder hands back ADTS frames (each with its own 7 or 9 byte header), the headers come off, as MP4 wants bare frames. */
+function fixAac(out,sr,n){ const rates=[96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350],fi=rates.indexOf(sr); if(fi<0) return out;
+  const asc=new Uint8Array([(2<<3)|(fi>>1),((fi&1)<<7)|(n<<3)]); let fixed=0;
+  const res=out.map(({chunk,meta},i)=>{ const b=new Uint8Array(chunk.byteLength); chunk.copyTo(b); let data=b;
+    if(b.length>7&&b[0]===0xFF&&(b[1]&0xF6)===0xF0){ const hl=(b[1]&1)?7:9; data=b.subarray(hl); fixed++; }
+    const m=i===0?{...(meta||{}),decoderConfig:{...((meta&&meta.decoderConfig)||{}),codec:'mp4a.40.2',sampleRate:sr,numberOfChannels:n,description:asc}}:meta;
+    if(data===b) return {chunk,meta:m};
+    return {chunk:new EncodedAudioChunk({type:'key',timestamp:chunk.timestamp,duration:chunk.duration??undefined,data}),meta:m}; });
+  window.__aacFix={adts:fixed,asc:[...asc]}; return res; }
 async function exportWebCodecs(scenes,total,audio,cw,ch,prog,Q){
   if(typeof VideoEncoder==='undefined'||typeof AudioEncoder==='undefined'||!window.Mp4Muxer) return null;
   const fps=Q.fps,bitrate=Q.vb,ab=Q.ab,key=fps*4; let codec=null,extra={}; // a keyframe every 4 seconds: fewer full pictures, smaller file
@@ -722,7 +738,7 @@ async function exportWebCodecs(scenes,total,audio,cw,ch,prog,Q){
 }
 async function exportRealtime(scenes,total,audio,cw,ch,prog,Q){ // older browsers without the encoders: the only way is to play it through once, with this tab showing
   if(document.hidden) throw HIDDEN;
-  const cn=document.createElement('canvas'); cn.width=cw;cn.height=ch; const c=cn.getContext('2d'),ac=Sound.audioCtx(),dst=ac.createMediaStreamDestination(),st=cn.captureStream(Q.fps); dst.stream.getAudioTracks().forEach(t=>st.addTrack(t));
+  const cn=document.createElement('canvas'); cn.width=cw;cn.height=ch; const c=cn.getContext('2d'),ac=Sound.audioCtx(); if(ac.state!=='running') try{ await ac.resume(); }catch(_){} const dst=ac.createMediaStreamDestination(),st=cn.captureStream(Q.fps); dst.stream.getAudioTracks().forEach(t=>st.addTrack(t));
   const type=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t)); if(!type) throw new Error('This browser cannot record video.');
   const mr=new MediaRecorder(st,{mimeType:type,videoBitsPerSecond:Q.vb,audioBitsPerSecond:Q.ab}),parts=[]; mr.ondataavailable=e=>e.data.size&&parts.push(e.data); const done=new Promise(r=>mr.onstop=r);
   frameAt(c,scenes,0,cw); mr.start(1000); const s=ac.createBufferSource(); s.buffer=audio; s.connect(dst); const t0=ac.currentTime+.05; s.start(t0); let gaps=0,last=0,stop=null;
@@ -844,8 +860,18 @@ function wire(){
     onCutout:async(blob,w,h,info)=>{ checkpoint(); const n=project.cast.length+1,a=addAsset('cutout',blob,'Cutout '+n,w,h); if(info&&info.opacity<.999) a.opacity=Math.round(info.opacity*100)/100; await keepSource(a,info); await loadImg(a); project.cast.push(a.id); placeCutout(a); renderCast(); updateItemBar(); dirty(); },
     onBackdrop:async(blob,w,h)=>{ checkpoint(); const a=addAsset('backdrop',blob,'Photo '+(project.backdrops.length+1),w,h); await loadImg(a); project.backdrops.push(a.id); cur().backdrop={type:'asset',id:a.id}; renderBack(); dirty(); }});
   Template.init({toast,onAdd:importSheets});
-  Library.init({onPick:async item=>{ checkpoint(); let a=Object.values(project.assets).find(x=>x.libId===item.id&&x.kind==='cutout'); if(!a){ const c=await Library.toCutout(item); a=addAsset('cutout',c.blob,item.name,c.w,c.h); a.libId=item.id; await loadImg(a); } if(!project.cast.includes(a.id)) project.cast.push(a.id); const it=placeCutout(a); it.anim=item.alive?'sway':null; if(item.scenery) it.fixed=true; updateItemBar(); renderCast(); updateItemBar(); dirty(); toast(item.name+' added to the stage.',1500); }});
+  Library.init({backdrops:(grid,redraw)=>{ const g=document.createElement('div'); g.className='grid wideThumbs'; grid.append(g);
+      const ph=document.createElement('button'); ph.className='thumb libPhoto'; ph.innerHTML='<span class="big">📷</span><span class="lab">Use a photo or drawing</span>'; ph.onclick=()=>{ $('libDlg').close(); Cut.open('backdrop'); };
+      renderBack(g,redraw); g.prepend(ph); },
+    onPick:async item=>{ checkpoint(); let a=Object.values(project.assets).find(x=>x.libId===item.id&&x.kind==='cutout'); if(!a){ const c=await Library.toCutout(item); a=addAsset('cutout',c.blob,item.name,c.w,c.h); a.libId=item.id; await loadImg(a); } if(!project.cast.includes(a.id)) project.cast.push(a.id); const it=placeCutout(a); it.anim=item.alive?'sway':null; if(item.scenery) it.fixed=true; updateItemBar(); renderCast(); updateItemBar(); dirty(); toast(item.name+' added to the stage.',1500); }});
   $('addLibrary').onclick=()=>Library.open(); $('startLib').onclick=()=>Library.open(); $('startDraw').onclick=()=>Cut.open('cutout');
+  /* The app always fills the window: pinches and double-taps never zoom the page (iPad Safari ignores the viewport's
+   user-scalable=no, so its own gesture events are stopped too). Pinching a cutout on the stage still resizes the cutout.
+   Double-tap zoom is turned off in the CSS (touch-action), which keeps quick double taps on buttons working.
+   For bigger buttons there's 'Big buttons' in the menu. */
+  for(const ev of ['gesturestart','gesturechange','gestureend']) document.addEventListener(ev,e=>e.preventDefault(),{passive:false});
+  document.addEventListener('touchmove',e=>{ if(e.touches.length>1) e.preventDefault(); },{passive:false});
+  window.addEventListener('wheel',e=>{ if(e.ctrlKey) e.preventDefault(); },{passive:false}); // trackpad pinch on laptops
   const pref=(k,v)=>{ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(_){ return null; } };
   Sound.setGate(pref('ca-gate')!=='0'); $('gateToggle').checked=Sound.gate; $('gateToggle').onchange=e=>{ pref('ca-gate',e.target.checked?'1':'0'); Sound.setGate(e.target.checked); };
   Sound.setAec(pref('ca-aec')==='1'); $('aecToggle').checked=Sound.aec;
