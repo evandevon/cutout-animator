@@ -132,7 +132,7 @@ const Template=(()=>{
   }
 
   /* ---- dialog ---- */
-  let sheets=[],onAdd=null,toast=()=>{},stream=null,camT=0,devs=[],devI=0,busy=false;
+  let sheets=[],onAdd=null,hasStoryCast=()=>false,toast=()=>{},stream=null,camT=0,devs=[],devI=0,busy=false;
   const tick=()=>new Promise(r=>setTimeout(r));
   async function addFiles(files){
     if(busy) return; busy=true; $('tplAdd').disabled=true; const t0=performance.now(); let done=0;
@@ -161,6 +161,12 @@ const Template=(()=>{
     row.append(w);
     const a=document.createElement('p'); a.className='hint'; const parts=[]; if(s.amb) parts.push('Background sound: '+labelOf(AMB,s.amb)); if(s.mus) parts.push('Music: '+labelOf(MUS,s.mus)); if(s.kind==='stage') parts.unshift(s.who.length?'Who: '+s.who.map(i=>i+1).join(', '):'Who: no one ticked, so everyone');
     if(s.kind!=='cast'||parts.length) { a.textContent=parts.join(' · ')||'No sounds ticked'; row.append(a); }
+    if(s.kind==='stage'&&!s.error){ // where this story page's characters come from
+      const castBefore=sheets.slice(0,sheets.indexOf(s)).some(x=>x.kind==='cast'&&!x.error), w=document.createElement('p'); w.className='hint';
+      if(castBefore) w.textContent='🎭 Characters from the cast page above.';
+      else if(hasStoryCast()) w.textContent='🎭 Characters from your story\'s cast page (scanned earlier).';
+      else { w.textContent='⚠️ No cast page yet, so this page will have no characters. Scan the story\'s cast page too.'; w.classList.add('warn'); }
+      row.append(w); }
     $('tplRows').append(row);
   }
   /* A thin green box round the edge of the sheet, drawn over the camera picture. */
@@ -179,7 +185,7 @@ const Template=(()=>{
   async function snap(){ const g=grab(); if(!g||busy) return; const st=$('tplCamMsg'); busy=true; const s=await processCanvas(g,'Webcam sheet '+(sheets.length+1)); busy=false; if(s.error){ st.textContent=s.error+'. Try again.'; return; } sheets.push(s); renderRow(s); count(); toast('Got it. Put the next sheet under the camera.'); }
   function close(){ stopCam(); $('tplDlg').close(); }
   function open(){ sheets=[]; $('tplRows').innerHTML=''; count(); $('tplDlg').showModal(); }
-  function init(o){ ({onAdd,toast}=o);
+  function init(o){ ({onAdd,toast}=o); if(o.hasStoryCast) hasStoryCast=o.hasStoryCast;
     $('tplChoose').onclick=()=>$('tplInput').click(); $('tplInput').onchange=e=>{ const f=[...e.target.files]; e.target.value=''; if(f.length) addFiles(f); };
     $('tplWebcam').onclick=startCam; $('tplSnap').onclick=snap; $('tplCamNext').onclick=()=>{ devI=(devI+1)%devs.length; stopCam(); startCam(); };
     $('tplClose').onclick=close; $('tplDlg').addEventListener('cancel',stopCam);

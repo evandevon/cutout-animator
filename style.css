@@ -258,3 +258,4 @@ dialog.full[open]{display:flex;flex-direction:column;gap:.5rem}
 
 /* Preview shows the scene strip, so another scene can be previewed with one tap */
 body.live.pv{grid-template-rows:minmax(0,1fr) auto}body.live.pv #scenes{display:flex!important}body.live.pv #contScene,body.live.pv #addScene,body.live.pv .scene .trash{display:none}
+#tplRows .hint.warn{color:#9a3412;font-weight:700}

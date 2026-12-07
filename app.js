@@ -705,7 +705,7 @@ async function needName(why){ if(!unnamed(project.name)) return true;
   if(v==null||unnamed(v)) return false;
   project.name=v.trim(); $('projName').value=project.name; dirty(); return true; }
 function saveDownload(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),60000); }
-function usedAssets(){ const u=new Set([...project.cast,...project.backdrops]); const ref=r=>{ if(r&&r.startsWith('asset:')) u.add(r.slice(6)); }; project.pads.forEach(ref);
+function usedAssets(){ const u=new Set([...project.cast,...project.backdrops,...(project.storyCast||[]).filter(Boolean).map(x=>x.assetId)]); const ref=r=>{ if(r&&r.startsWith('asset:')) u.add(r.slice(6)); }; project.pads.forEach(ref);
   for(const s of project.scenes){ if(s.backdrop.type==='asset') u.add(s.backdrop.id); ref(s.ambience); ref(s.music); s.items.forEach(i=>u.add(i.assetId)); if(s.script) u.add(s.script); if(s.take){ (s.take.voices||[]).forEach(v=>u.add(v.assetId)); (s.take.fx||[]).forEach(f=>ref(f.ref)); } } for(const id of [...u]){ const a=project.assets[id]; if(a&&a.src) u.add(a.src.id); } return u; }
 async function saveProject(){ if(!await needName('save it')) return; toast('Saving…',60000); const z=new JSZip(),meta={},used=usedAssets();
   for(const id of used){ const a=project.assets[id]; if(!a) continue; const file='assets/'+id+'.'+extOf(a.blob); z.file(file,a.blob); meta[id]={id,mine:a.mine,libId:a.libId,kind:a.kind,name:a.name,w:a.w,h:a.h,file,type:a.blob.type,libPath:a.libPath,userSound:a.userSound,src:a.src,opacity:a.opacity}; }
@@ -877,15 +877,19 @@ async function importSheets(sheets){ checkpoint();
   // group story pages under the cast page before them
   const groups=[]; let story=null;
   sheets.forEach((sh,i)=>{ sh.__i=i; if(sh.kind==='cast'){ story={cast:sh,pages:[]}; groups.push(story); } else if(sh.kind==='stage'){ if(!story){ story={cast:null,pages:[]}; groups.push(story); } story.pages.push(sh); } else groups.push({single:sh}); });
-  let noCast=0;
+  /* A story's cast is remembered in the project, so story pages scanned later on their own (one more "What happens next",
+     say, through ＋ New scene) still get the story's characters. Scene sheets always bring their own characters. */
+  const remembered=()=>{ const c=project.storyCast; if(!c) return null; const out=[]; c.forEach((x,i)=>{ if(x&&project.assets[x.assetId]) out[i]={a:project.assets[x.assetId],anim:x.anim}; }); return out.some(Boolean)?out:null; };
+  let noCast=0,reused=0;
   for(const g of groups){
     if(g.single){ const sh=g.single,n=await sceneFrom(sh),list=[]; for(const ch of sh.chars) list.push({a:await cutoutOf(ch),anim:ch.anim}); place(n,list); added.push(n); continue; }
-    const cast=[]; if(g.cast) for(const ch of g.cast.chars) cast[ch.n]={a:await cutoutOf(ch),anim:ch.anim}; else noCast++;
+    let cast=[]; if(g.cast){ for(const ch of g.cast.chars) cast[ch.n]={a:await cutoutOf(ch),anim:ch.anim}; project.storyCast=cast.map(x=>x?{assetId:x.a.id,anim:x.anim||null}:null); }
+    else if(g.pages.length){ const r=remembered(); if(r){ cast=r; reused+=g.pages.length; } else noCast++; }
     const key=sh=>STAGE_ORDER.indexOf(sh.stage)*1000+sh.__i; // stages in story order; pages of the same stage in the order they were scanned
     for(const sh of g.pages.slice().sort((x,y)=>key(x)-key(y))){ const n=await sceneFrom(sh),who=sh.who&&sh.who.length?sh.who:cast.map((_,i)=>i); place(n,who.map(i=>cast[i]).filter(Boolean)); added.push(n); } }
   if(!added.length){ refreshAll(); dirty(); toast('Characters added to the Cutouts list.'); return; }
   project.scenes=blank?added:project.scenes.concat(added); curId=added[0].id; selId=null; refreshAll(); showCurrentScene(); dirty();
-  toast(added.length+(added.length===1?' scene':' scenes')+' added.'+(noCast?' Some story pages had no cast page before them, so they have no characters.':''),noCast?6000:undefined); }
+  toast(added.length+(added.length===1?' scene':' scenes')+' added.'+(reused?' The story '+(reused===1?'page uses':'pages use')+' the characters from your cast page.':'')+(noCast?' Some story pages had no cast page (and none was scanned before), so they have no characters. Scan the cast page with them.':''),noCast||reused?6000:undefined); }
 
 /* ---------- wiring ---------- */
 function wire(){
@@ -899,7 +903,7 @@ function wire(){
   Cut.init({toast,
     onCutout:async(blob,w,h,info)=>{ checkpoint(); const n=project.cast.length+1,a=addAsset('cutout',blob,'Cutout '+n,w,h); if(info&&info.opacity<.999) a.opacity=Math.round(info.opacity*100)/100; await keepSource(a,info); await loadImg(a); project.cast.push(a.id); placeCutout(a); renderCast(); updateItemBar(); dirty(); },
     onBackdrop:async(blob,w,h)=>{ checkpoint(); const a=addAsset('backdrop',blob,'Photo '+(project.backdrops.length+1),w,h); await loadImg(a); project.backdrops.push(a.id); cur().backdrop={type:'asset',id:a.id}; renderBack(); dirty(); }});
-  Template.init({toast,onAdd:importSheets});
+  Template.init({toast,onAdd:importSheets,hasStoryCast:()=>!!(project.storyCast||[]).some(x=>x&&project.assets[x.assetId])});
   Library.init({backdrops:(grid,redraw)=>{ const g=document.createElement('div'); g.className='grid wideThumbs'; grid.append(g);
       const ph=document.createElement('button'); ph.className='thumb libPhoto'; ph.innerHTML='<span class="big">📷</span><span class="lab">Use a photo or drawing</span>'; ph.onclick=()=>{ $('libDlg').close(); Cut.open('backdrop'); };
       renderBack(g,redraw); g.prepend(ph); },
