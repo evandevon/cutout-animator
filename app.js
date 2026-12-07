@@ -548,13 +548,15 @@ let trimDrag=null,volCk=false;
 function trimShow(){ const P=playing,on=!!(P&&P.preview&&P.scene.take); $('trimBar').hidden=!on; volCk=false; if(!on) return; const v=P.scene.take.vol||1; $('trimVol').value=v; $('trimVolVal').textContent='×'+v; trimPaint(); }
 function trimPaint(){ const P=playing; if(!P||!P.scene.take||$('trimBar').hidden) return; const T=P.scene.take,d=T.dur||1,cl=clipOf(P.scene),pc=v=>clamp(v/d,0,1)*100+'%';
   $('trimKeep').style.left=pc(cl.a); $('trimKeep').style.width=(cl.len/d*100)+'%'; $('trimIn').style.left=pc(cl.a); $('trimOut').style.left=pc(cl.b); $('trimHead').style.left=pc(Math.min(P.t,d));
-  const cut=cl.a>0||cl.b<T.dur; $('trimInfo').textContent=(cut?'✂ Video: '+fmt(cl.a)+' to '+fmt(cl.b)+' ('+fmt(cl.len)+' long)':'Video: the whole '+fmt(T.dur)+'. Drag the yellow ends to cut the start or end off.');
+  const cut=cl.a>0||cl.b<T.dur; $('trimInfo').textContent=(cut?'✂ Video: '+fmt(cl.a)+' to '+fmt(cl.b)+' ('+(cl.len<10?cl.len.toFixed(1)+' seconds':fmt(cl.len))+' long)':'Video: the whole '+fmt(T.dur)+'. Drag the yellow ends to cut the start or end off.');
   const pb=$('trimPlay'); pb.textContent=P.paused?'▶':'❚❚'; pb.setAttribute('aria-label',P.paused?'Play':'Pause'); }
 function setCut(a,b){ const T=playing.scene.take,d=T.dur; a=clamp(a,0,d); b=clamp(b,0,d); const g=Math.min(MIN_CUT,d); if(b-a<g){ if(a+g<=d) b=a+g; else { b=d; a=d-g; } } if(a<.05) a=0; if(b>d-.05) b=d; if(a<=0&&b>=d) delete T.cut; else T.cut={a:r3(a),b:r3(b)}; dirty(); }
 function trimWire(){
-  const track=$('trimTrack'),tAt=e=>{ const r=track.getBoundingClientRect(); return clamp((e.clientX-r.left)/r.width,0,1)*(playing?playing.scene.take.dur:0); };
+  const track=$('trimTrack'),tAt=e=>{ const r=track.getBoundingClientRect(),x=e.clientX+(trimDrag&&trimDrag.dx||0); return clamp((x-r.left)/r.width,0,1)*(playing?playing.scene.take.dur:0); };
   const down=(e,kind)=>{ if(!playing||!playing.preview) return; e.preventDefault(); e.stopPropagation(); try{ e.currentTarget.setPointerCapture(e.pointerId); }catch(_){} if(kind!=='seek') checkpoint();
-    trimDrag={kind,id:e.pointerId,was:playing.paused}; pausePlay(); move(e); };
+    // grab a handle anywhere on it: the cut stays where it was and moves with the finger, rather than jumping to it
+    const was=playing.paused; pausePlay(); const r=track.getBoundingClientRect(),cl=clipOf(playing.scene),d=playing.scene.take.dur||1,at=v=>r.left+v/d*r.width;
+    trimDrag={kind,id:e.pointerId,was,dx:kind==='in'?at(cl.a)-e.clientX:kind==='out'?at(cl.b)-e.clientX:0}; move(e); };
   const move=e=>{ if(!trimDrag||e.pointerId!==trimDrag.id||!playing) return; const t=tAt(e),cl=clipOf(playing.scene),gap=Math.min(MIN_CUT,playing.scene.take.dur);
     if(trimDrag.kind==='in'){ setCut(Math.min(t,cl.b-gap),cl.b); playing.t=clipOf(playing.scene).a; }
     else if(trimDrag.kind==='out'){ setCut(cl.a,Math.max(t,cl.a+gap)); playing.t=clipOf(playing.scene).b; }
