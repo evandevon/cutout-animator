@@ -700,7 +700,14 @@ async function saveProject(){ toast('Saving…',60000); const z=new JSZip(),meta
   for(const id of used){ const a=project.assets[id]; if(!a) continue; const file='assets/'+id+'.'+extOf(a.blob); z.file(file,a.blob); meta[id]={id,mine:a.mine,libId:a.libId,kind:a.kind,name:a.name,w:a.w,h:a.h,file,type:a.blob.type,libPath:a.libPath,userSound:a.userSound,src:a.src,opacity:a.opacity}; }
   const {assets,...rest}=project; z.file('project.json',JSON.stringify({app:'cutout-animator',...rest,assets:meta}));
   const blob=await z.generateAsync({type:'blob',compression:'STORE'}); const d=new Date(),st=d.toISOString().slice(0,10)+'_'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0');
-  saveDownload(blob,safeName()+'_'+st+'.cutz'); toast('Project saved to your downloads. Open it here any time to keep editing.'); }
+  const name=safeName()+'_'+st+'.cutz'; toast('',1);
+  /* iPads and iPhones: a download link is ignored by Chrome, and Safari tucks it away in Files › Downloads. The share menu's
+     Save to Files lets you pick the folder. It needs a fresh tap (packing the project can take a while), hence the button. */
+  if(APPLE_TOUCH){ const f=new File([blob],name,{type:'application/zip'}),share=!!(navigator.canShare&&navigator.canShare({files:[f]}));
+    const v=await ask('Your project is ready',share?'Tap Save to Files, then choose a folder (On My iPad, iCloud Drive or Google Drive). To keep editing later, open ☰ › Open a project file and pick it.':'Tap Download. It goes to the Files app, in Downloads. To keep editing later, open ☰ › Open a project file and pick it.',[['Cancel',null],[share?'📁 Save to Files':'Download','go','primary']]);
+    if(!v) return; if(share){ try{ await navigator.share({files:[f]}); toast('Project saved. Open it here any time to keep editing.'); return; }catch(e){ if(e&&e.name==='AbortError') return; } }
+    saveDownload(blob,name); toast('Project saved to Files › Downloads.',5000); return; }
+  saveDownload(blob,name); toast('Project saved to your downloads. Open it here any time to keep editing.'); }
 async function openProject(file){ try{ const z=await JSZip.loadAsync(file),pj=z.file('project.json'); if(!pj) throw 0; const p=JSON.parse(await pj.async('string')); if(p.app!=='cutout-animator') throw 0; const metas=p.assets; p.assets={};
     for(const id in metas){ const m=metas[id],b=await z.file(m.file).async('blob'); p.assets[id]={...m,blob:new Blob([b],{type:m.type})}; }
     await adopt(p); undoStack=[]; redoStack=[]; refreshAll(); dirty(); toast('Opened '+p.name); }
