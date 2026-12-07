@@ -23,7 +23,7 @@ const PRESETS={
 let project,undoStack=[],redoStack=[],curId,selId=null,mode='setup',tab='cast';
 const imgs=new Map(),hitMaps=new Map();
 const blankScene=n=>({id:uid(),pads:[],name:'Scene '+n,backdrop:{type:'preset',id:'sky'},ambience:null,music:null,items:[],take:null});
-const newProject=()=>({version:1,name:'My animation',assets:{},cast:[],backdrops:[],pads:[],scenes:[blankScene(1)],mix:{voice:1,ambience:.5,music:.4,fx:1},wobble:true});
+const newProject=()=>({version:1,name:'My animation',assets:{},cast:[],backdrops:[],pads:[],scenes:[blankScene(1)],mix:{voice:1,ambience:.4,music:.3,fx:.9},wobble:true}); // starting levels: background and music sit under the voice; each scene can be tuned in Preview
 const cur=()=>project.scenes.find(s=>s.id===curId)||project.scenes[0];
 const sel=()=>cur().items.find(i=>i.id===selId)||null;
 
@@ -545,7 +545,21 @@ function stopPlay(){ Sound.wake(60,true); $('timer').classList.remove('note'); i
 
 /* ---------- preview timeline: trim the start and end, and boost quiet voices ---------- */
 let trimDrag=null,volCk=false;
-function trimShow(){ const P=playing,on=!!(P&&P.preview&&P.scene.take); $('trimBar').hidden=!on; volCk=false; if(!on) return; const v=P.scene.take.vol||1; $('trimVol').value=v; $('trimVolVal').textContent='×'+v; trimPaint(); }
+/* Volume for each scene, set while watching it in Preview: a slider for each kind of sound the scene actually has.
+   100% (the middle) is the usual level, up to 200%. Older voice boosts above 200% still play as set. The video uses the same levels. */
+const MIXK=[['voice','🎤','Voice',2],['ambience','🌧️','Background',2],['music','🎵','Music',2],['fx','🔊','Effects',2]];
+const mixHas=(s,k)=>k==='voice'?!!(s.take&&(s.take.voices||[]).length):k==='fx'?!!(s.take&&(s.take.fx||[]).length):!!s[k];
+const mixGet=(s,k)=>k==='voice'?(s.take&&s.take.vol)||1:(s.vol&&s.vol[k]!=null?s.vol[k]:1);
+function mixSet(s,k,v){ if(k==='voice'){ if(v===1) delete s.take.vol; else s.take.vol=v; return; } s.vol=s.vol||{}; if(v===1) delete s.vol[k]; else s.vol[k]=v; if(!Object.keys(s.vol).length) delete s.vol; }
+function mixRow(s){ const row=$('mixRow'); row.innerHTML=''; for(const [k,icon,name,max] of MIXK){ if(!mixHas(s,k)) continue;
+    const l=document.createElement('label'); l.className='mixK'; l.title=name+' volume for this scene'; const v=mixGet(s,k),val=document.createElement('b'),pct=x=>Math.round(x*100)+'%';
+    const r=document.createElement('input'); r.type='range'; r.min=0; r.max=max; r.step=.05; r.value=v; r.setAttribute('aria-label',name+' volume'); val.textContent=pct(v);
+    r.oninput=()=>{ if(!volCk){ checkpoint(); volCk=true; } const x=+r.value; mixSet(s,k,x); val.textContent=pct(x); if(stopAudio&&stopAudio.setLevel) stopAudio.setLevel(k,x); dirty(); };
+    r.onchange=()=>{ volCk=false; };
+    l.innerHTML=`<span aria-hidden="true">${icon}</span><span class="lab2">${name}</span>`; l.append(r,val); row.append(l); }
+  row.hidden=!row.children.length; return row.children.length; }
+function trimShow(){ const P=playing; volCk=false; const n=P&&P.preview?mixRow(P.scene):0,take=!!(P&&P.preview&&P.scene.take),on=take||n>0;
+  $('trimBar').hidden=!on; $('trimPlay').hidden=$('trimMain').hidden=!take; if(take) trimPaint(); }
 function trimPaint(){ const P=playing; if(!P||!P.scene.take||$('trimBar').hidden) return; const T=P.scene.take,d=T.dur||1,cl=clipOf(P.scene),pc=v=>clamp(v/d,0,1)*100+'%';
   $('trimKeep').style.left=pc(cl.a); $('trimKeep').style.width=(cl.len/d*100)+'%'; $('trimIn').style.left=pc(cl.a); $('trimOut').style.left=pc(cl.b); $('trimHead').style.left=pc(Math.min(P.t,d));
   const cut=cl.a>0||cl.b<T.dur; $('trimInfo').textContent=(cut?'✂ Video: '+fmt(cl.a)+' to '+fmt(cl.b)+' ('+(cl.len<10?cl.len.toFixed(1)+' seconds':fmt(cl.len))+' long)':'Video: the whole '+fmt(T.dur)+'. Drag the yellow ends to cut the start or end off.');
@@ -570,7 +584,6 @@ function trimWire(){
     if(which==='in'){ setCut(Math.min(cl.a+d,cl.b-.5),cl.b); playFrom(clipOf(playing.scene).a); } else { setCut(cl.a,Math.max(cl.b+d,cl.a+.5)); pausePlay(); playing.t=clipOf(playing.scene).b; trimPaint(); } };
   $('trimIn').addEventListener('keydown',key('in')); $('trimOut').addEventListener('keydown',key('out'));
   $('trimPlay').onclick=()=>{ if(!playing) return; if(playing.paused){ const cl=clipOf(playing.scene); playFrom(playing.t>=playing.scene.take.dur-.05?cl.a:playing.t); } else pausePlay(); };
-  $('trimVol').oninput=e=>{ if(!playing||!playing.scene.take) return; if(!volCk){ checkpoint(); volCk=true; } const v=+e.target.value,T=playing.scene.take; if(v===1) delete T.vol; else T.vol=v; $('trimVolVal').textContent='×'+String(v); if(stopAudio&&stopAudio.setVoice) stopAudio.setVoice(v); dirty(); };
 }
 
 function tick(now){
@@ -600,7 +613,7 @@ function renderBack(box=$('backList'),after){ const sc=cur(); box.innerHTML='';
 }
 function fillSelect(sel,builtin,prefix,val){ sel.innerHTML=''; const o=(v,t)=>{ const e=document.createElement('option'); e.value=v; e.textContent=t; sel.append(e); }; o('','None'); for(const k in builtin) o(prefix+':'+k,builtin[k]); for(const id in project.assets){ const a=project.assets[id]; if(a.kind==='audio'&&a.userSound) o('asset:'+id,a.name); } sel.value=val||''; }
 function renderSoundTab(){ const s=cur(); fillSelect($('ambSel'),Sound.AMBIENCE,'syn',s.ambience); fillSelect($('musSel'),Sound.MUSIC,'mus',s.music);
-  const m=project.mix; $('mixVoice').value=m.voice; $('mixAmb').value=m.ambience; $('mixMus').value=m.music; $('mixFx').value=m.fx; renderPads(); }
+  renderPads(); }
 const scenePads=(s=cur())=>(s.pads||[]).filter(r=>project.pads.includes(r));
 function padName(r){ const a=project.assets[r.slice(6)]; return a?a.name:'?'; }
 /* Weather buttons: before recording they set what the scene starts with; while recording, each tap is recorded. */
@@ -628,7 +641,7 @@ function renderPadList(){ const box=$('padList'); if(!box) return; box.innerHTML
     row.append(l,pl,ed,d); box.append(row); }); }
 function dropSound(r){ project.pads=project.pads.filter(x=>x!==r); for(const s of project.scenes) if(s.pads) s.pads=s.pads.filter(x=>x!==r); }
 function addSound(r){ if(!project.pads.includes(r)) project.pads.push(r); const s=cur(); s.pads=s.pads||[]; if(!s.pads.includes(r)) s.pads.push(r); }
-async function hitPad(r){ const c=Sound.audioCtx(),at=mode==='rec'&&rec?recTime():null; try{ const b=await Sound.buffer(r,project.assets); if(!b) return; const s=c.createBufferSource(),g=c.createGain(); s.buffer=b; g.gain.value=project.mix.fx; s.connect(g); g.connect(Sound.master(c)); s.start(); if(at===null) quietFor(b.duration); if(at!==null&&mode==='rec'&&rec) rec.fx.push({t:r3(at),ref:r}); }catch(e){ toast("That sound couldn't be played."); } }
+async function hitPad(r){ const c=Sound.audioCtx(),at=mode==='rec'&&rec?recTime():null; try{ const b=await Sound.buffer(r,project.assets); if(!b) return; const s=c.createBufferSource(),g=c.createGain(); s.buffer=b; g.gain.value=project.mix.fx*mixGet(cur(),'fx'); s.connect(g); g.connect(Sound.master(c)); s.start(); if(at===null) quietFor(b.duration); if(at!==null&&mode==='rec'&&rec) rec.fx.push({t:r3(at),ref:r}); }catch(e){ toast("That sound couldn't be played."); } }
 async function libRef(path,nm){ let r=refForLib(path); if(r) return r; const q=await fetch('sounds/'+path.split('/').map(encodeURIComponent).join('/')); if(!q.ok) throw 0; const blob=await q.blob(),a=addAsset('audio',blob,nm||path.split('/').pop().replace(/\.[^.]+$/,'')); a.libPath=path; return 'asset:'+a.id; }
 async function renderLibrary(){ const box=$('sfxLib'); if(box.dataset.done) return; box.dataset.done=1;
   try{ const m=await (await fetch('sounds/manifest.json')).json(); for(const cat in m){ const d=document.createElement('details'),s=document.createElement('summary'); s.textContent=cat==='Other'?'More':cat; d.append(s); const w=document.createElement('div'); w.className='libItems'; for(const path of m[cat]){ const nm=path.split('/').pop().replace(/\.[^.]+$/,''),l=document.createElement('label'); l.className='check'; const c=document.createElement('input'); c.type='checkbox'; c.value=path; l.append(c,' '+nm); c.onchange=async()=>{ try{ checkpoint(); if(c.checked){ const r=await libRef(path,nm); addSound(r); hitPad(r); } else dropSound(refForLib(path)); renderPads(); dirty(); }catch(_){ toast("That sound couldn't be loaded."); c.checked=false; } };
@@ -950,7 +963,7 @@ function wire(){
   $('recSfx').onclick=sfxOpen; $('sfxRecGo').onclick=()=>$('sfxRecGo').classList.contains('going')?sfxStop():sfxStart(); $('sfxAgain').onclick=()=>{ sfxX.buf=null; sfxState('idle'); }; sfxWire(); $('sfxPlay').onclick=sfxPlay; $('sfxKeep').onclick=sfxKeep; $('sfxCancel').onclick=sfxClose; $('sfxDlg').addEventListener('cancel',e=>{ e.preventDefault(); sfxClose(); });
   $('uploadSound').onclick=()=>$('soundInput').click();
   $('soundInput').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return; const nm=f.name.replace(/\.[^.]+$/,''); const a=addAsset('audio',f.slice(0,f.size,f.type||'audio/mpeg'),nm); a.userSound=true; try{ await Sound.buffer('asset:'+a.id,project.assets); }catch(_){ delete project.assets[a.id]; toast("That sound file couldn't be opened."); return; } const c=await ask('Use “'+nm+'” as…','',[['Background sound','amb'],['Music','mus'],['Sound effect button','pad']]); if(!c) return; checkpoint(); const ref='asset:'+a.id; if(c==='amb') cur().ambience=ref; if(c==='mus') cur().music=ref; if(c==='pad'){ a.mine=true; project.pads.push(ref); } renderSoundTab(); dirty(); };
-  const mx=(id,key)=>{ $(id).oninput=e=>{ project.mix[key]=+e.target.value; dirty(); }; }; mx('mixVoice','voice'); mx('mixAmb','ambience'); mx('mixMus','music'); mx('mixFx','fx');
+
   $('micEnable').onclick=micOn;
   $('voiceOn').onchange=e=>{ if(e.target.checked) micOn(); else { Sound.micStop(); micUI(); } };
   $('micSel').onchange=async e=>{ micPref(e.target.value); Sound.micStop(); await micOn(); };

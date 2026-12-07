@@ -158,6 +158,9 @@ const Sound = (() => {
     const setVoice=v=>{ v=Math.max(0,isFinite(+v)?+v:1); const n=c.currentTime||0; vb.gain.setValueAtTime(mix.voice*v,n);
       vc.threshold.setValueAtTime(-8-(v>1?6*Math.log2(v):0),n); vc.ratio.setValueAtTime(v>1?4:3,n); }; // always a little compression, so levelled voices stay clean
     setVoice(scene.take?.vol??1);
+    // background, music and effects each go through a gain for this scene's own volume, which Preview's sliders change live
+    const bus=k=>{ const g=c.createGain(); g.gain.value=Math.max(0,scene.vol?.[k]??1); g.connect(dest); return g; },buses={ambience:bus('ambience'),music:bus('music'),fx:bus('fx')};
+    const setLevel=(k,v)=>{ v=Math.max(0,isFinite(+v)?+v:1); if(k==='voice') return setVoice(v); const g=buses[k]; if(g) g.gain.setTargetAtTime(v,c.currentTime||0,.03); };
     const play=(buf,t,vol,loop,out)=>{
       if(!buf) return; const s=c.createBufferSource(); s.buffer=buf; s.loop=!!loop;
       const g=c.createGain(); s.connect(g); g.connect(out||dest);
@@ -167,14 +170,14 @@ const Sound = (() => {
         g.gain.value=vol; if(isFinite(dur)){ g.gain.setValueAtTime(vol,Math.max(at,end-.03)); g.gain.linearRampToValueAtTime(0,end); s.stop(end+.01); } }
       nodes.push({s,g});
     };
-    play(buffers(scene.ambience),0,mix.ambience,true);
-    play(buffers(scene.music),0,mix.music,true);
+    play(buffers(scene.ambience),0,mix.ambience,true,buses.ambience);
+    play(buffers(scene.music),0,mix.music,true,buses.music);
     if(o.withTake&&scene.take){
       for(const v of scene.take.voices||[]){ const b=buffers('asset:'+v.assetId); play(b,v.t,voiceLevel(b),false,vb); }
-      for(const f of scene.take.fx||[]) play(buffers(f.ref),f.t,mix.fx,false);
+      for(const f of scene.take.fx||[]) play(buffers(f.ref),f.t,mix.fx,false,buses.fx);
     }
     const stop=()=>{ const n=c.currentTime; for(const {s,g} of nodes){ try{ g.gain.cancelScheduledValues(n); g.gain.setTargetAtTime(0,n,.04); s.stop(n+.2); }catch(_){} } };
-    stop.setVoice=setVoice; return stop;
+    stop.setVoice=setVoice; stop.setLevel=setLevel; return stop;
   }
   // A gentle limiter on the final mix, so voice + music + effects don't distort.
   function master(c){ if(!c.__master){ const m=c.createDynamicsCompressor(); m.threshold.value=-8; m.knee.value=8; m.ratio.value=12; m.attack.value=.003; m.release.value=.2; m.connect(c.destination); c.__master=m; } return c.__master; }
