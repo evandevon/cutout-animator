@@ -261,3 +261,9 @@ h3.libStory{grid-column:1/-1;margin:.6rem 0 .1rem;font-size:1rem}
 #mixRow{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:.2rem .9rem;justify-content:center}
 #trimPlay[hidden]~#mixRow,#trimMain[hidden]~#mixRow{flex-basis:auto}
 .mixK{display:flex;align-items:center;gap:.25rem;white-space:nowrap;font-weight:800;font-size:.85rem}.mixK input{width:clamp(4rem,7vw,6.5rem)}.mixK b{min-width:2.6rem;font-size:.8rem}
+/* Preview volume sliders standing upright beside the stage */
+#mixCol{position:absolute;display:grid;gap:.5rem .4rem;z-index:6;justify-items:center}
+#mixCol .mixK{flex-direction:column;justify-content:space-between;height:100%;min-height:0;gap:.25rem;color:#fff;font-size:.75rem;padding:.35rem 0;background:#ffffff14;border-radius:.7rem;width:100%;max-width:3.4rem;min-width:0}
+#mixCol .mixIcon{font-size:1.3rem;line-height:1}#mixCol .lab2{display:none}
+#mixCol .mixK input{writing-mode:vertical-lr;direction:rtl;width:1.9rem;flex:1 1 auto;min-height:3rem;height:auto;margin:0;accent-color:var(--accent);cursor:ns-resize;touch-action:none}
+#mixCol .mixK b{min-width:0;font-size:.72rem;color:#fff}
