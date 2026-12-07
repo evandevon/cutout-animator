@@ -44,8 +44,6 @@ select,#askInput,#projName,#sfxName{font:inherit;min-height:var(--tap);padding:.
 #center{display:flex;flex-direction:column;gap:.5rem;min-width:0;min-height:0}
 #stageWrap{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;background:var(--wing);border-radius:.6rem;overflow:hidden}
 #stage{display:block;touch-action:none;cursor:grab;outline-offset:-3px}
-#emptyHint{position:absolute;color:var(--ink);background:#fffaf0;border:3px solid var(--line);padding:.8rem 1.1rem;border-radius:1.1rem;font-weight:800;text-align:center;max-width:94%}
-#emptyHint p{margin:0 0 .6rem;font-size:1.35rem}#emptyHint div{display:flex;gap:.6rem;flex-wrap:wrap;justify-content:center}
 #countdown{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:min(30vh,11rem);font-weight:900;color:#fff;background:#0006;pointer-events:none;line-height:1}
 #countdown.canCancel{pointer-events:auto;cursor:pointer}#countdown small{font-size:max(1rem,min(4vh,1.6rem));font-weight:700;margin-top:.6em;opacity:.9}
 #stopBtn.cancel{background:var(--card);color:var(--ink)}
@@ -121,7 +119,7 @@ dialog.full[open]{display:flex;flex-direction:column;gap:.5rem}
 .menuBtns{display:flex;flex-direction:column;gap:.5rem}
 .capBody{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(16rem,24vw,26rem);gap:.6rem}
 .camBox,.cutBox{min-height:0;position:relative;display:flex;align-items:center;justify-content:center;background:#222;border-radius:.6rem;overflow:hidden}
-#camVideo{max-width:100%;max-height:100%}#camMsg{position:absolute;color:#fff;padding:1rem;text-align:center}
+#camVideo{width:100%;height:100%;object-fit:contain;display:block} /* fill the space, whatever size the camera sends */#camMsg{position:absolute;color:#fff;padding:1rem;text-align:center}
 #cutCanvas{touch-action:none;display:block;cursor:crosshair}
 .capSide{display:flex;flex-direction:column;gap:.5rem;min-height:0}
 .capTools{display:flex;flex-direction:column;gap:.5rem;overflow-y:auto;padding:3px;flex:1;min-height:0}

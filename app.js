@@ -589,7 +589,7 @@ function renderCast(){ const box=$('castList'); box.innerHTML=''; for(const id o
     const x=document.createElement('span'); x.className='x'; x.textContent='×'; x.setAttribute('role','button'); x.setAttribute('aria-label','Delete cutout'); x.onclick=async ev=>{ ev.stopPropagation(); const used=project.scenes.some(s=>s.items.some(i=>i.assetId===id)); if(used&&!await ask('Remove this cutout?','It will disappear from every scene that uses it.',[['Keep it',null],['Remove',1,'danger']])) return; checkpoint(); project.cast=project.cast.filter(c=>c!==id); project.scenes.forEach(s=>{ const gone=s.items.filter(i=>i.assetId===id).map(i=>i.id); unstickFrom(s,gone); s.items=s.items.filter(i=>i.assetId!==id); if(s.take) gone.forEach(g=>delete s.take.tracks[g]); }); selId=null; refreshAll(); dirty(); }; b.append(x);
     const ed=document.createElement('span'); ed.className='ed'; ed.textContent='✏️'; ed.title='Fix this cutout'; ed.setAttribute('role','button'); ed.tabIndex=0; ed.setAttribute('aria-label','Fix '+(a.name||'cutout')); ed.onclick=ev=>{ ev.stopPropagation(); editCutout(id); }; ed.onkeydown=ev=>{ if(ev.key==='Enter'||ev.key===' '){ ev.preventDefault(); ev.stopPropagation(); editCutout(id); } }; b.append(ed);
     b.onclick=()=>{ if(mode!=='setup') return; checkpoint(); placeCutout(a); updateItemBar(); refreshHint(); dirty(); }; box.append(b); } refreshHint(); }
-function refreshHint(){ $('emptyHint').hidden=!!cur().items.length||mode!=='setup'||!!cur().take; }
+function refreshHint(){} // the empty-stage prompt is gone: the library and ＋ New scene cover it
 function renderBack(box=$('backList'),after){ const sc=cur(); box.innerHTML='';
   const add=(label,bd,paint,del)=>{ const b=document.createElement('button'); b.className='thumb'; const same=JSON.stringify(sc.backdrop)===JSON.stringify(bd); b.classList.toggle('on',same); b.setAttribute('aria-pressed',same); paint(b); const l=document.createElement('span'); l.className='lab'; l.textContent=label; b.append(l);
     if(del){ const x=document.createElement('span'); x.className='x'; x.textContent='×'; x.setAttribute('aria-label','Delete backdrop'); x.onclick=ev=>{ ev.stopPropagation(); del(); }; b.append(x); }
@@ -904,7 +904,7 @@ function wire(){
       const ph=document.createElement('button'); ph.className='thumb libPhoto'; ph.innerHTML='<span class="big">📷</span><span class="lab">Use a photo or drawing</span>'; ph.onclick=()=>{ $('libDlg').close(); Cut.open('backdrop'); };
       renderBack(g,redraw); g.prepend(ph); },
     onPick:async item=>{ checkpoint(); let a=Object.values(project.assets).find(x=>x.libId===item.id&&x.kind==='cutout'); if(!a){ const c=await Library.toCutout(item); a=addAsset('cutout',c.blob,item.name,c.w,c.h); a.libId=item.id; await loadImg(a); } if(!project.cast.includes(a.id)) project.cast.push(a.id); const it=placeCutout(a); it.anim=item.alive?'sway':null; if(item.scenery) it.fixed=true; updateItemBar(); renderCast(); updateItemBar(); dirty(); toast(item.name+' added to the stage.',1500); }});
-  $('addLibrary').onclick=()=>Library.open(); $('startLib').onclick=()=>Library.open(); $('startDraw').onclick=()=>Cut.open('cutout');
+  $('addLibrary').onclick=()=>Library.open();
   /* The app always fills the window: pinches and double-taps never zoom the page (iPad Safari ignores the viewport's
    user-scalable=no, so its own gesture events are stopped too). Pinching a cutout on the stage still resizes the cutout.
    Double-tap zoom is turned off in the CSS (touch-action), which keeps quick double taps on buttons working.
