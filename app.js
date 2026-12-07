@@ -52,13 +52,26 @@ const cleanAssets=A=>Object.fromEntries(Object.entries(A).map(([k,a])=>[k,Object
 async function loadAuto(){ try{ const d=await DB(); const v=await new Promise((res,rej)=>{ const q=d.transaction('kv').objectStore('kv').get('auto'); q.onsuccess=()=>res(q.result); q.onerror=()=>rej(q.error); }); d.close(); return v; }catch(_){ return null; } }
 
 /* ---------- assets ---------- */
+/* Pictures load reliably: Safari's image decode() sometimes fails for no reason (more often with many pictures at once,
+   as when carrying on a project), and a failed picture used to stay missing until the page was reloaded. Now each one
+   waits for its ordinary load, tries up to four times, and anything still missing is fetched again the moment the stage
+   or a thumbnail needs it (see pic). */
+const loadingImgs=new Map(),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function loadImg(a){
-  if(imgs.has(a.id)) return imgs.get(a.id);
-  const im=new Image(); im.src=URL.createObjectURL(a.blob); await im.decode(); imgs.set(a.id,im);
+  if(imgs.has(a.id)) return imgs.get(a.id); if(loadingImgs.has(a.id)) return loadingImgs.get(a.id);
+  const p=(async()=>{ let err; for(let t=0;t<4;t++){ const url=URL.createObjectURL(a.blob),im=new Image();
+      try{ await new Promise((res,rej)=>{ im.onload=res; im.onerror=()=>rej(new Error('image did not load')); im.src=url; }); try{ await im.decode(); }catch(_){} if(!im.naturalWidth) throw new Error('empty image'); return im; }
+      catch(e){ err=e; URL.revokeObjectURL(url); await sleep(120*(t+1)); } } throw err; })();
+  loadingImgs.set(a.id,p); let im; try{ im=await p; } finally{ loadingImgs.delete(a.id); } imgs.set(a.id,im);
   if(a.kind==='cutout'){ const k=Math.min(1,256/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas'); c.width=Math.max(1,im.naturalWidth*k|0); c.height=Math.max(1,im.naturalHeight*k|0);
     const g=c.getContext('2d',{willReadFrequently:true}); g.drawImage(im,0,0,c.width,c.height); const D=g.getImageData(0,0,c.width,c.height).data,al=new Uint8Array(c.width*c.height); for(let i=0;i<al.length;i++) al[i]=D[i*4+3]; hitMaps.set(a.id,{w:c.width,h:c.height,a:al}); }
   return im;
 }
+// The picture for an asset, for drawing. If it isn't loaded yet (or failed earlier), start loading it; the stage redraws every
+// frame, so it appears as soon as it's ready, and the scene thumbnails are redrawn then too.
+const picWait=new Set();
+function pic(id){ const im=imgs.get(id); if(im) return im; const a=project.assets[id]; if(!a||a.kind==='audio'||!a.blob||picWait.has(id)) return null;
+  picWait.add(id); loadImg(a).then(()=>{ clearTimeout(thumbT); thumbT=setTimeout(renderScenes,200); }).catch(()=>{}).finally(()=>setTimeout(()=>picWait.delete(id),1500)); return null; }
 function addAsset(kind,blob,name,w,h){ const a={id:uid(),kind,blob,name,w,h}; project.assets[a.id]=a; return a; }
 /* A cutout keeps the bit of photo it was cut from (a.src = {id, box, gain}), so ✏️ can fix it later and Add can bring back what was cut off. */
 async function keepSource(a,info){ if(!info||!info.src) return; try{ const c=info.src,blob=await new Promise(r=>c.toBlob(r,info.png?'image/png':'image/jpeg',.85)); if(!blob) return;
@@ -84,7 +97,7 @@ function placeCutout(a){ const k=Math.min(420/a.h,520/a.w,1.4), s=cur(), n=s.ite
 /* ---------- drawing ---------- */
 function drawBackdrop(c,b){
   if(b.type==='color'){ c.fillStyle=b.color; c.fillRect(0,0,W,H); return; }
-  if(b.type==='asset'){ const a=project.assets[b.id], im=a&&imgs.get(a.id); if(im){ const k=Math.max(W/im.naturalWidth,H/im.naturalHeight), w=im.naturalWidth*k, h=im.naturalHeight*k; c.drawImage(im,(W-w)/2,(H-h)/2,w,h); return; } c.fillStyle='#ddd'; c.fillRect(0,0,W,H); return; }
+  if(b.type==='asset'){ const a=project.assets[b.id], im=a&&pic(a.id); if(im){ const k=Math.max(W/im.naturalWidth,H/im.naturalHeight), w=im.naturalWidth*k, h=im.naturalHeight*k; c.drawImage(im,(W-w)/2,(H-h)/2,w,h); return; } c.fillStyle='#ddd'; c.fillRect(0,0,W,H); return; }
   const p=PRESETS[b.id]||PRESETS.sky, g=c.createLinearGradient(0,0,0,H); g.addColorStop(0,p.stops[0]); g.addColorStop(1,p.stops[1]); c.fillStyle=g; c.fillRect(0,0,W,H);
   if(p.stars){ c.fillStyle='#fff'; for(let i=0;i<70;i++){ const x=(i*347)%W,y=(i*193)%(H*.7); c.fillRect(x,y,i%5?2:4,i%5?2:4); } c.beginPath(); c.arc(1050,120,50,0,7); c.fillStyle='#fdf6c9'; c.fill(); }
   if(p.ground){ const y=H*(p.high?.5:.8); c.fillStyle=p.ground; c.beginPath(); c.moveTo(0,y); for(let x=0;x<=W;x+=40) c.lineTo(x,y+Math.sin(x/170)*16+Math.sin(x/61)*5); c.lineTo(W,H); c.lineTo(0,H); c.closePath(); c.fill(); }
@@ -133,7 +146,7 @@ function liveWobble(scene){ if(wobbleOff()) return null; const now=performance.n
   const at=hs=>tt=>{ if(tt<=hs[0][0]) return [hs[0][1],hs[0][2]]; for(let i=hs.length-1;i>0;i--){ const A=hs[i-1],B=hs[i]; if(tt>=A[0]){ if(tt>=B[0]) return [B[1],B[2]]; const k=(tt-A[0])/((B[0]-A[0])||1); return [A[1]+(B[1]-A[1])*k,A[2]+(B[2]-A[2])*k]; } } return [hs[0][1],hs[0][2]]; };
   return it=>{ if(it.link) return null; const hs=wobHist.get(it.id); return hs&&hs.length>1?wobbleSim(at(hs),now):null; }; }
 function sceneMats(scene,poseOf,t,anim=true,wob=null){ const by=new Map(scene.items.map(i=>[i.id,i])),out=new Map();
-  const get=(it,depth)=>{ let r=out.get(it.id); if(r) return r; const im=imgs.get(it.assetId),p=poseOf(it),par=it.link&&depth<16?by.get(it.link):null,P=par?get(par,depth+1).m:I6;
+  const get=(it,depth)=>{ let r=out.get(it.id); if(r) return r; const im=pic(it.assetId),p=poseOf(it),par=it.link&&depth<16?by.get(it.link):null,P=par?get(par,depth+1).m:I6;
     r={it,p,P,im,m:mmul(P,localMat(it,p,im,anim?t:null,wob&&anim?wob(it):null))}; out.set(it.id,r); return r; };
   for(const it of scene.items) get(it,0); return out; }
 /* See-through cutouts (ghosts, windows, a house you can see inside): set with the 👻 slider when cutting out or fixing. */
@@ -192,7 +205,7 @@ function drawShadow(c,e){ if(!e||!e.im||(e.it&&e.it.edge)) return; const S=shado
 function cornersOf(e){ if(!e||!e.im) return null; const w=e.im.naturalWidth/2,h=e.im.naturalHeight/2,A=(x,y)=>mapp(e.m,x,y); return {tl:A(-w,-h),tr:A(w,-h),br:A(w,h),bl:A(-w,h)}; }
 function drawScene(c,scene,poseOf,t=0,mats,o={}){ mats=mats||sceneMats(scene,poseOf,t,true,o.wob); c.save(); c.beginPath(); c.rect(0,0,W,H); c.clip(); const sp=!!scene.shadow;
   if(sp){ // shadow puppets: a lamp-lit screen, faint scenery, and the cutouts as soft-edged shadows
-    const b=scene.backdrop; StageFX.screen(c,W,H,t,JSON.stringify(b),g=>{ drawBackdrop(g,b); return b.type!=='asset'||!!imgs.get(b.id); });
+    const b=scene.backdrop; StageFX.screen(c,W,H,t,JSON.stringify(b),g=>{ drawBackdrop(g,b); return b.type!=='asset'||!!pic(b.id); });
     for(const it of scene.items){ const e=mats.get(it.id); if(!e||!e.im) continue; const S=StageFX.silhouette(e.im); if(!S) continue; const m=e.m,w=e.im.naturalWidth,h=e.im.naturalHeight; c.save(); c.globalAlpha*=opacityOf(it); c.transform(m[0],m[1],m[2],m[3],m[4],m[5]); c.drawImage(S.c,-w/2-S.pad,-h/2-S.pad); c.restore(); } }
   else { drawBackdrop(c,scene.backdrop); const sh=shadowsOn(); for(const it of scene.items){ const e=mats.get(it.id); if(sh) drawShadow(c,e); drawWith(c,e); } }
   StageFX.water(c,W,H,scene.sea,t,sp);
