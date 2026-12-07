@@ -906,8 +906,18 @@ function wire(){
   Template.init({toast,onAdd:importSheets,hasStoryCast:()=>!!(project.storyCast||[]).some(x=>x&&project.assets[x.assetId])});
   Library.init({backdrops:(grid,redraw)=>{ const g=document.createElement('div'); g.className='grid wideThumbs'; grid.append(g);
       const ph=document.createElement('button'); ph.className='thumb libPhoto'; ph.innerHTML='<span class="big">📷</span><span class="lab">Use a photo or drawing</span>'; ph.onclick=()=>{ $('libDlg').close(); Cut.open('backdrop'); };
-      renderBack(g,redraw); g.prepend(ph); },
-    onPick:async item=>{ checkpoint(); let a=Object.values(project.assets).find(x=>x.libId===item.id&&x.kind==='cutout'); if(!a){ const c=await Library.toCutout(item); a=addAsset('cutout',c.blob,item.name,c.w,c.h); a.libId=item.id; await loadImg(a); } if(!project.cast.includes(a.id)) project.cast.push(a.id); const it=placeCutout(a); it.anim=item.alive?'sway':null; if(item.scenery) it.fixed=true; updateItemBar(); renderCast(); updateItemBar(); dirty(); toast(item.name+' added to the stage.',1500); }});
+      renderBack(g,redraw); g.prepend(ph);
+      // the backdrops from the example story templates, grouped by story; picking one adds it to this project's backdrops
+      let story=null,sg=null;
+      for(const bd of Library.storyBackdrops){ if(bd.story!==story){ story=bd.story; const h=document.createElement('h3'); h.className='libStory'; h.textContent=bd.story+' · '+bd.genre; sg=document.createElement('div'); sg.className='grid wideThumbs'; grid.append(h,sg); }
+        const have=Object.values(project.assets).find(x=>x.libId===bd.id&&x.kind==='backdrop'),on=have&&cur().backdrop.type==='asset'&&cur().backdrop.id===have.id;
+        const b=document.createElement('button'); b.className='thumb'+(on?' on':''); b.title=bd.name; const im=new Image(); im.alt=''; im.loading='lazy'; im.src=bd.thumb; const l=document.createElement('span'); l.className='lab'; l.textContent=bd.name; b.append(im,l);
+        b.onclick=async()=>{ let a=Object.values(project.assets).find(x=>x.libId===bd.id&&x.kind==='backdrop');
+          if(!a){ try{ const q=await fetch(bd.file); if(!q.ok) throw 0; a=addAsset('backdrop',await q.blob(),bd.name,W,H); a.libId=bd.id; await loadImg(a); }catch(_){ toast('Could not load that backdrop. Check the internet connection.'); return; } }
+          if(!project.backdrops.includes(a.id)) project.backdrops.push(a.id);
+          checkpoint(); cur().backdrop={type:'asset',id:a.id}; renderBack(); redraw(); dirty(); };
+        sg.append(b); } },
+    onPick:async item=>{ checkpoint(); let a=Object.values(project.assets).find(x=>x.libId===item.id&&x.kind==='cutout'); if(!a){ const c=await Library.toCutout(item); a=addAsset('cutout',c.blob,item.name,c.w,c.h); a.libId=item.id; await loadImg(a); } if(!project.cast.includes(a.id)) project.cast.push(a.id); const it=placeCutout(a); it.anim=item.anim||(item.alive?'sway':null); if(item.scenery) it.fixed=true; updateItemBar(); renderCast(); updateItemBar(); dirty(); toast(item.name+' added to the stage.',1500); }});
   $('addLibrary').onclick=()=>Library.open();
   /* The app always fills the window: pinches and double-taps never zoom the page (iPad Safari ignores the viewport's
    user-scalable=no, so its own gesture events are stopped too). Pinching a cutout on the stage still resizes the cutout.

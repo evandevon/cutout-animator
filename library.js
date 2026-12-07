@@ -153,11 +153,15 @@ const Library=(()=>{
   add('Animals',true,A); add('Nature',false,N); add('Buildings',false,B); add('Vehicles',false,V); add('Things',false,T);
   items.find(i=>i.id==='robot').alive=true;
   for(const i of items) if(i.cat==='Buildings'||(i.cat==='Nature'&&!['cloud','sun','moon','star'].includes(i.id))) i.scenery=true; // starts as scenery; can be changed
-  const CATS=['People','Animals','Nature','Buildings','Vehicles','Things'];
+  // The characters from the example story templates, drawn as on the printed pages (library/story-art.js, made by tools/make_library_art.py)
+  const ART=window.STORY_ART||{chars:[],backdrops:[]};
+  for(const ch of ART.chars) items.push({id:ch.id,name:ch.name,cat:'Story characters',alive:true,anim:ch.anim,src:ch.file,story:ch.story,genre:ch.genre});
+  const CATS=['People','Animals','Nature','Buildings','Vehicles','Things',...(ART.chars.length?['Story characters']:[])];
+  const picOf=it=>it.src||'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(it.svg);
 
   /* Rasterise with a paper-white edge, so premade pieces look cut out like students' drawings. */
   async function raster(item,maxEdge){
-    const im=new Image(); im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(item.svg); await im.decode();
+    const im=new Image(); im.src=picOf(item); await im.decode();
     const nw=im.naturalWidth||+item.svg.match(/width="(\d+)"/)[1],nh=im.naturalHeight||+item.svg.match(/height="(\d+)"/)[1],k=maxEdge/Math.max(nw,nh),pad=Math.round(maxEdge*.014),w=Math.round(nw*k)+pad*2,h=Math.round(nh*k)+pad*2,cv=document.createElement('canvas'); cv.width=w;cv.height=h; const g=cv.getContext('2d');
     for(let i=0;i<16;i++){ const a=i/8*Math.PI; g.drawImage(im,pad+Math.cos(a)*pad,pad+Math.sin(a)*pad,w-pad*2,h-pad*2); }
     g.globalCompositeOperation='source-in'; g.fillStyle='#fff'; g.fillRect(0,0,w,h); g.globalCompositeOperation='source-over'; g.drawImage(im,pad,pad,w-pad*2,h-pad*2);
@@ -171,8 +175,10 @@ const Library=(()=>{
   function render(){ const tabs=$('libTabs'),grid=$('libGrid'); tabs.innerHTML=''; $('libHint').textContent=cat==='Backdrops'?'Tap a backdrop for this scene. Then pick characters and things from the other tabs.':'Tap as many as you like. They go straight onto the stage.';
     for(const n of tabNames()){ const b=document.createElement('button'); b.textContent=n; b.className=n===cat?'on':''; b.setAttribute('aria-pressed',n===cat); b.onclick=()=>{ cat=n; render(); }; tabs.append(b); }
     grid.innerHTML=''; grid.scrollTop=0; grid.classList.toggle('backs',cat==='Backdrops'); if(cat==='Backdrops'){ backdrops(grid,render); return; }
-    for(const it of items.filter(i=>i.cat===cat)){ const b=document.createElement('button'); b.className='libItem'; b.setAttribute('aria-label','Add '+it.name); const im=new Image(); im.alt=''; im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(it.svg); const s=document.createElement('span'); s.textContent=it.name; b.append(im,s); b.onclick=async()=>{ b.classList.add('added'); await onPick(it); }; grid.append(b); } }
+    let story=null;
+    for(const it of items.filter(i=>i.cat===cat)){ if(it.story&&it.story!==story){ story=it.story; const h=document.createElement('h3'); h.className='libStory'; h.textContent=it.story+' · '+it.genre; grid.append(h); }
+      const b=document.createElement('button'); b.className='libItem'; b.setAttribute('aria-label','Add '+it.name); const im=new Image(); im.alt=''; im.loading='lazy'; im.src=picOf(it); const s=document.createElement('span'); s.textContent=it.name; b.append(im,s); b.onclick=async()=>{ b.classList.add('added'); await onPick(it); }; grid.append(b); } }
   function open(c){ if(c&&tabNames().includes(c)) cat=c; else if(cat==='Backdrops') cat='People'; render(); $('libDlg').showModal(); }
   function init(o){ onPick=o.onPick; backdrops=o.backdrops||null; $('libClose').onclick=()=>$('libDlg').close(); }
-  return {init,open,items,CATS,toCutout};
+  return {init,open,items,CATS,toCutout,storyBackdrops:ART.backdrops};
 })();
