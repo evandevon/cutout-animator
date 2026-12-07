@@ -494,7 +494,7 @@ async function stopRecording(){ if(mode==='count') return; if(mode!=='rec') retu
   toast('Recorded! Press Preview to watch it.'); }
 async function nextScene(){ if(mode!=='rec'||!nextOpen()) return; const i=project.scenes.indexOf(cur()); finishTake(); const n=project.scenes[i+1]; curId=n.id; selId=null; mode='count'; const buf=await preload(n); renderScenes(); showScript(); renderPads(); beginTake(n,false,buf); }
 function showScript(){ const s=cur(),a=(mode==='rec'||mode==='count')&&s.script&&project.assets[s.script],v=$('scriptView'); v.hidden=!a; if(a){ if(!a.__u) a.__u=URL.createObjectURL(a.blob); $('scriptImg').src=a.__u; } }
-function setLive(on){ if(on) drawer(null); if($('todSlider').paint) setTimeout(paintSliders); document.body.classList.toggle('live',on); document.body.classList.toggle('pv',on&&mode==='play'&&playPreview); showScript(); renderPads(); $('transport').hidden=on; $('recBar').hidden=!on; $('stopBtn').querySelector('.sq').hidden=false; $('stopBtn').lastChild.textContent=' Stop'; $('timer').hidden=false; $('micLevelWrap').hidden=!micOK; $('nextSceneBtn').hidden=true; $('timer').textContent='0:00'; resize(); }
+function setLive(on){ if(on) drawer(null); if($('todSlider').paint) setTimeout(paintSliders); document.body.classList.toggle('live',on); document.body.classList.toggle('pv',on&&mode==='play'); showScript(); renderPads(); $('transport').hidden=on; $('recBar').hidden=!on; $('stopBtn').querySelector('.sq').hidden=false; $('stopBtn').lastChild.textContent=' Stop'; $('timer').hidden=false; $('micLevelWrap').hidden=!micOK; $('nextSceneBtn').hidden=true; $('playAllBtn').hidden=!(on&&mode==='play'&&playPreview&&project.scenes.filter(x=>x.take).length>1); $('timer').textContent='0:00'; resize(); }
 
 /* ---------- live microphone meter and picker ---------- */
 function micPref(v){ try{ if(v===undefined) return localStorage.getItem('ca-mic')||''; localStorage.setItem('ca-mic',v); }catch(_){ return ''; } }
@@ -533,7 +533,8 @@ async function playNext(){
 /* Start the sound (and the clock) from scene time t. Speakers that were asleep get a moment to wake. */
 function playFrom(t){ const P=playing; if(!P) return; if(stopAudio){ stopAudio(); stopAudio=null; } const c=Sound.audioCtx(),awake=Sound.wake(36000),at=c.currentTime+(awake?.06:.45);
   stopAudio=Sound.schedule(c,Sound.master(c),P.scene,at,P.buf,mixNow(),{dur:P.preview?Infinity:Math.max(0,P.end-t),withTake:true,from:t}); P.t0=at-t; P.t=t; P.paused=false; trimPaint(); }
-function previewOther(s){ if(stopAudio){ stopAudio(); stopAudio=null; } playing=null; playQueue=[s]; playNext(); }
+// During Preview: preview the tapped scene. During Play all: carry on playing from the tapped scene.
+function previewOther(s){ if(stopAudio){ stopAudio(); stopAudio=null; } playing=null; playQueue=playPreview?[s]:project.scenes.slice(project.scenes.indexOf(s)).filter(x=>x.take); if(!playQueue.length) playQueue=[s]; playNext(); }
 function pausePlay(){ const P=playing; if(!P||P.paused) return; if(stopAudio){ stopAudio(); stopAudio=null; } P.paused=true; trimPaint(); }
 function stopPlay(){ Sound.wake(60,true); $('timer').classList.remove('note'); if(playRel){ playRel(); playRel=null; } if(stopAudio){ stopAudio(); stopAudio=null; } playing=null; playQueue=[]; mode='setup'; $('trimBar').hidden=true; setLive(false); refreshAll(); }
 
@@ -637,7 +638,7 @@ function renderScenes(){ if(sd) return; /* don't rebuild the strip under a finge
     if(s.stage&&STAGE_NAMES[s.stage]){ const g=document.createElement('span'); g.className='stg'; g.textContent=s.stage==='next'?'Next':STAGE_NAMES[s.stage]; b.append(g); b.setAttribute('aria-label',b.getAttribute('aria-label')+' '+STAGE_NAMES[s.stage]+'.'); }
     if(s.take){ const t=document.createElement('span'); t.className='tick'; const cl=clipOf(s); t.textContent=(cl.len<s.take.dur-.01?'✂ ':'')+fmt(cl.len); b.append(t); }
     if(on&&mode==='setup'){ const x=document.createElement('span'); x.className='trash'; x.textContent='🗑'; x.setAttribute('role','button'); x.setAttribute('aria-label','Delete scene '+(i+1)); x.onpointerdown=e=>e.stopPropagation(); x.onclick=e=>{ e.stopPropagation(); deleteScene(); }; b.append(x); }
-    b.onclick=()=>{ if(mode==='play'&&playing&&playing.preview){ if(s.id!==curId) previewOther(s); return; } if(mode!=='setup'||sceneDragged) return; const was=curId; curId=s.id; selId=null; refreshAll(); if(was!==s.id&&project.scenes.length>1) dragTip(); };
+    b.onclick=()=>{ if(mode==='play'&&playing){ if(s.id!==curId||!playing.preview) previewOther(s); return; } if(mode!=='setup'||sceneDragged) return; const was=curId; curId=s.id; selId=null; refreshAll(); if(was!==s.id&&project.scenes.length>1) dragTip(); };
     b.addEventListener('pointerdown',e=>sceneDown(e,b)); b.oncontextmenu=e=>e.preventDefault();
     b.onkeydown=e=>{ if(mode!=='setup') return; if(e.shiftKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){ e.preventDefault(); e.stopPropagation(); curId=s.id; moveScene(e.key==='ArrowLeft'?-1:1); $('sceneList').querySelector('.scene.on')?.focus(); } else if(e.key==='Delete'){ e.preventDefault(); e.stopPropagation(); curId=s.id; deleteScene(); } };
     box.append(b); });
@@ -678,7 +679,7 @@ async function newScene(){ if(mode!=='setup') return;
   if(how==='tpl') Template.open(); else if(how==='blank'){ addScene(); Library.open('Backdrops'); } }
 function addScene(){ if(mode!=='setup') return; checkpoint(); const n=blankScene(project.scenes.length+1); if(cur().shadow) n.shadow=true; project.scenes.push(n); curId=n.id; selId=null; refreshAll(); showCurrentScene(); dirty(); }
 function updateItemBar(){ const it=sel(); $('itemBar').hidden=!it||mode!=='setup'; if(it){ $('itEdge').classList.toggle('on',!!it.edge); $('itEdge').setAttribute('aria-pressed',!!it.edge); { const L=$('itLight'); L.classList.toggle('on',!!it.light); L.setAttribute('aria-pressed',!!it.light); } { const f=$('itFixed'); f.classList.toggle('on',!!it.fixed); f.setAttribute('aria-pressed',!!it.fixed); const l=$('itLink'),m=it.link&&cur().items.find(i=>i.id===it.link); l.classList.toggle('on',!!m); l.innerHTML=m?'🔗<span class="lab2"> Unstick</span>':'🔗<span class="lab2"> Stick to…</span>'; l.setAttribute('aria-label',m?'Stuck to '+nameOf(m)+'. Press to unstick':'Stick to another cutout'); l.title=m?'Stuck to '+nameOf(m)+'. Press to unstick.':'Make this follow another cutout'; } document.querySelectorAll('[data-anim]').forEach(b=>{ const on=it.anim===b.dataset.anim; b.classList.toggle('on',on); b.setAttribute('aria-pressed',on); }); const l=$('itLoop'),has=!!it.loop; $('itLoopRedo').hidden=!has; l.innerHTML=has?(it.loop.on?'🔁<span class="lab2"> Move: on</span>':'🔁<span class="lab2"> Move: off</span>'):'🔁<span class="lab2"> Teach a move</span>'; l.classList.toggle('on',has&&it.loop.on); l.setAttribute('aria-label',has?(it.loop.on?'Looping move is on':'Looping move is off'):'Teach a looping move'); } }
-function refreshTransport(){ const s=cur(),any=project.scenes.some(x=>x.take); $('playBtn').hidden=false; $('playAllBtn').hidden=project.scenes.filter(x=>x.take).length<2; $('recBtn').lastChild.textContent=s.take?' Redo':' Record'; }
+function refreshTransport(){ const s=cur(),any=project.scenes.some(x=>x.take); $('playBtn').hidden=false; $('recBtn').lastChild.textContent=s.take?' Redo':' Record'; }
 function refreshAll(){ $('projName').value=project.name; $('shadowToggle').checked=shadowsOn(); { const b=$('shadowScene'),on=!!cur().shadow; b.innerHTML=on?'🖐<span class="lab2"> Stick puppets</span>':'🎭<span class="lab2"> Shadow puppets</span>'; b.title=on?'Switch this scene back to colour stick puppets':'Turn this scene into a shadow puppet show'; b.setAttribute('aria-label',on?'Switch this scene to stick puppets':'Switch this scene to shadow puppets'); } if($('todSlider').paint) paintSliders(); renderCast(); renderBack(); renderSoundTab(); renderScenes(); updateItemBar(); refreshTransport(); refreshHint(); undoBtns(); }
 
 /* ---------- project files ---------- */
@@ -913,7 +914,7 @@ function wire(){
   document.addEventListener('visibilitychange',()=>{ if(mode!=='setup') return; if(document.hidden){ if(Sound.mic.stream){ Sound.micStop(); micUI.resume=true; } } else if(micUI.resume){ micUI.resume=false; if(keepMic()) micOn(); } }); // don't hold the mic while the tab is hidden
   window.addEventListener('pointerdown',()=>Sound.audioCtx(),{once:true});
   $('recBtn').onclick=()=>startRecording(false); $('stopBtn').onclick=()=>{ mode==='play'?stopPlay():mode==='count'?askCancelCount():stopRecording(); }; $('countdown').onclick=askCancelCount; $('nextSceneBtn').onclick=nextScene;
-  $('playBtn').onclick=()=>play([cur()],true); $('playAllBtn').onclick=()=>play(project.scenes);
+  $('playBtn').onclick=()=>play([cur()],true); $('playAllBtn').onclick=()=>{ stopPlay(); play(project.scenes); };
   $('projName').oninput=e=>{ project.name=e.target.value; dirty(); };
   $('itFlip').onclick=flip;
   $('itLink').onclick=linkStart;
