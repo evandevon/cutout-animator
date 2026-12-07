@@ -188,7 +188,12 @@ function loopPose(it,t){ if(!loopOn(it)) return it; const F=it.loop.frames,D=it.
 function previewPose(it,take,t){ const f=take&&take.tracks[it.id]; if(!f||!f.length||!loopOn(it)||t<=f[f.length-1][0]) return poseAt(it,take,t);
   const l=f[f.length-1],a=loopPose(it,l[0]),b=loopPose(it,t); return {x:l[1]+b.x-a.x,y:l[2]+b.y-a.y,s:l[3]*b.s/(a.s||1),r:l[4]+b.r-a.r,flip:!!l[5],tilt:0}; }
 /* The part of a recording that goes in the video: take.cut = {a, b} trims the start and end (set on the Preview timeline). */
-function clipOf(s){ const T=s&&s.take; if(!T) return {a:0,b:0,len:0}; const a=clamp(T.cut&&T.cut.a||0,0,T.dur),b=clamp(T.cut&&T.cut.b!=null?T.cut.b:T.dur,a,T.dur); return {a,b,len:b-a}; }
+function clipOf(s){ const T=s&&s.take; if(!T) return {a:0,b:0,len:0}; let a=clamp(T.cut&&T.cut.a||0,0,T.dur),b=clamp(T.cut&&T.cut.b!=null?T.cut.b:T.dur,a,T.dur);
+  if(T.cut&&b-a<Math.min(MIN_CUT,T.dur)){ delete T.cut; a=0; b=T.dur; } // a trim that left (almost) nothing: undo it, so the scene can be seen and trimmed again
+  return {a,b,len:b-a}; }
+const MIN_CUT=.5; // the shortest a trimmed scene can be
+// A scene goes in the video only if it has a recording that lasts a moment.
+const inVideo=s=>!!(s&&s.take&&clipOf(s).len>=.1);
 function poseAt(it,take,t){
   const f=take&&take.tracks[it.id]; if(!f||!f.length||t<f[0][0]) return loopPose(it,t);
   const l=f[f.length-1]; if(t>=l[0]) return {x:l[1],y:l[2],s:l[3],r:l[4],flip:!!l[5],tilt:l[6]};
@@ -494,7 +499,7 @@ async function stopRecording(){ if(mode==='count') return; if(mode!=='rec') retu
   toast('Recorded! Press Preview to watch it.'); }
 async function nextScene(){ if(mode!=='rec'||!nextOpen()) return; const i=project.scenes.indexOf(cur()); finishTake(); const n=project.scenes[i+1]; curId=n.id; selId=null; mode='count'; const buf=await preload(n); renderScenes(); showScript(); renderPads(); beginTake(n,false,buf); }
 function showScript(){ const s=cur(),a=(mode==='rec'||mode==='count')&&s.script&&project.assets[s.script],v=$('scriptView'); v.hidden=!a; if(a){ if(!a.__u) a.__u=URL.createObjectURL(a.blob); $('scriptImg').src=a.__u; } }
-function setLive(on){ if(on) drawer(null); if($('todSlider').paint) setTimeout(paintSliders); document.body.classList.toggle('live',on); document.body.classList.toggle('pv',on&&mode==='play'); showScript(); renderPads(); $('transport').hidden=on; $('recBar').hidden=!on; $('stopBtn').querySelector('.sq').hidden=false; $('stopBtn').lastChild.textContent=' Stop'; $('timer').hidden=false; $('micLevelWrap').hidden=!micOK; $('nextSceneBtn').hidden=true; $('playAllBtn').hidden=!(on&&mode==='play'&&playPreview&&project.scenes.filter(x=>x.take).length>1); $('timer').textContent='0:00'; resize(); }
+function setLive(on){ if(on) drawer(null); if($('todSlider').paint) setTimeout(paintSliders); document.body.classList.toggle('live',on); document.body.classList.toggle('pv',on&&mode==='play'); showScript(); renderPads(); $('transport').hidden=on; $('recBar').hidden=!on; $('stopBtn').querySelector('.sq').hidden=false; $('stopBtn').lastChild.textContent=' Stop'; $('timer').hidden=false; $('micLevelWrap').hidden=!micOK; $('nextSceneBtn').hidden=true; $('playAllBtn').hidden=!(on&&mode==='play'&&playPreview&&project.scenes.filter(inVideo).length>1); $('timer').textContent='0:00'; resize(); }
 
 /* ---------- live microphone meter and picker ---------- */
 function micPref(v){ try{ if(v===undefined) return localStorage.getItem('ca-mic')||''; localStorage.setItem('ca-mic',v); }catch(_){ return ''; } }
@@ -522,7 +527,7 @@ let playRel=null,expRel=null;
    ▶▶ Play all: plays the scenes exactly as the video will. */
 let playPreview=false;
 async function play(scenes,preview){
-  if(mode!=='setup') return; playQueue=preview?[...scenes]:scenes.filter(s=>s.take); if(!playQueue.length) return; playRel=quiet(); playPreview=!!preview; Sound.audioCtx(); mode='play'; selId=null; updateItemBar(); setLive(true); await playNext();
+  if(mode!=='setup') return; playQueue=preview?[...scenes]:scenes.filter(inVideo); if(!playQueue.length) return; playRel=quiet(); playPreview=!!preview; Sound.audioCtx(); mode='play'; selId=null; updateItemBar(); setLive(true); await playNext();
 }
 async function playNext(){
   const scene=playQueue.shift(); if(!scene){ stopPlay(); return; }
@@ -534,7 +539,7 @@ async function playNext(){
 function playFrom(t){ const P=playing; if(!P) return; if(stopAudio){ stopAudio(); stopAudio=null; } const c=Sound.audioCtx(),awake=Sound.wake(36000),at=c.currentTime+(awake?.06:.45);
   stopAudio=Sound.schedule(c,Sound.master(c),P.scene,at,P.buf,mixNow(),{dur:P.preview?Infinity:Math.max(0,P.end-t),withTake:true,from:t}); P.t0=at-t; P.t=t; P.paused=false; trimPaint(); }
 // During Preview: preview the tapped scene. During Play all: carry on playing from the tapped scene.
-function previewOther(s){ if(stopAudio){ stopAudio(); stopAudio=null; } playing=null; playQueue=playPreview?[s]:project.scenes.slice(project.scenes.indexOf(s)).filter(x=>x.take); if(!playQueue.length) playQueue=[s]; playNext(); }
+function previewOther(s){ if(stopAudio){ stopAudio(); stopAudio=null; } playing=null; playQueue=playPreview?[s]:project.scenes.slice(project.scenes.indexOf(s)).filter(inVideo); if(!playQueue.length) playQueue=[s]; playNext(); }
 function pausePlay(){ const P=playing; if(!P||P.paused) return; if(stopAudio){ stopAudio(); stopAudio=null; } P.paused=true; trimPaint(); }
 function stopPlay(){ Sound.wake(60,true); $('timer').classList.remove('note'); if(playRel){ playRel(); playRel=null; } if(stopAudio){ stopAudio(); stopAudio=null; } playing=null; playQueue=[]; mode='setup'; $('trimBar').hidden=true; setLive(false); refreshAll(); }
 
@@ -545,12 +550,12 @@ function trimPaint(){ const P=playing; if(!P||!P.scene.take||$('trimBar').hidden
   $('trimKeep').style.left=pc(cl.a); $('trimKeep').style.width=(cl.len/d*100)+'%'; $('trimIn').style.left=pc(cl.a); $('trimOut').style.left=pc(cl.b); $('trimHead').style.left=pc(Math.min(P.t,d));
   const cut=cl.a>0||cl.b<T.dur; $('trimInfo').textContent=(cut?'✂ Video: '+fmt(cl.a)+' to '+fmt(cl.b)+' ('+fmt(cl.len)+' long)':'Video: the whole '+fmt(T.dur)+'. Drag the yellow ends to cut the start or end off.');
   const pb=$('trimPlay'); pb.textContent=P.paused?'▶':'❚❚'; pb.setAttribute('aria-label',P.paused?'Play':'Pause'); }
-function setCut(a,b){ const T=playing.scene.take,d=T.dur; a=clamp(a,0,d); b=clamp(b,0,d); if(a<.05) a=0; if(b>d-.05) b=d; if(a<=0&&b>=d) delete T.cut; else T.cut={a:r3(a),b:r3(b)}; dirty(); }
+function setCut(a,b){ const T=playing.scene.take,d=T.dur; a=clamp(a,0,d); b=clamp(b,0,d); const g=Math.min(MIN_CUT,d); if(b-a<g){ if(a+g<=d) b=a+g; else { b=d; a=d-g; } } if(a<.05) a=0; if(b>d-.05) b=d; if(a<=0&&b>=d) delete T.cut; else T.cut={a:r3(a),b:r3(b)}; dirty(); }
 function trimWire(){
   const track=$('trimTrack'),tAt=e=>{ const r=track.getBoundingClientRect(); return clamp((e.clientX-r.left)/r.width,0,1)*(playing?playing.scene.take.dur:0); };
   const down=(e,kind)=>{ if(!playing||!playing.preview) return; e.preventDefault(); e.stopPropagation(); try{ e.currentTarget.setPointerCapture(e.pointerId); }catch(_){} if(kind!=='seek') checkpoint();
     trimDrag={kind,id:e.pointerId,was:playing.paused}; pausePlay(); move(e); };
-  const move=e=>{ if(!trimDrag||e.pointerId!==trimDrag.id||!playing) return; const t=tAt(e),cl=clipOf(playing.scene),gap=Math.min(.5,playing.scene.take.dur/2);
+  const move=e=>{ if(!trimDrag||e.pointerId!==trimDrag.id||!playing) return; const t=tAt(e),cl=clipOf(playing.scene),gap=Math.min(MIN_CUT,playing.scene.take.dur);
     if(trimDrag.kind==='in'){ setCut(Math.min(t,cl.b-gap),cl.b); playing.t=clipOf(playing.scene).a; }
     else if(trimDrag.kind==='out'){ setCut(cl.a,Math.max(t,cl.a+gap)); playing.t=clipOf(playing.scene).b; }
     else playing.t=t;
@@ -685,6 +690,7 @@ function refreshAll(){ $('projName').value=project.name; $('shadowToggle').check
 /* ---------- project files ---------- */
 const extOf=b=>({'image/png':'png','image/jpeg':'jpg','audio/wav':'wav','audio/mpeg':'mp3','audio/mp4':'m4a','audio/ogg':'ogg'}[b.type]||'bin');
 const safeName=()=>(project.name||'animation').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'_')||'animation';
+const APPLE_TOUCH=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
 function saveDownload(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),60000); }
 function usedAssets(){ const u=new Set([...project.cast,...project.backdrops]); const ref=r=>{ if(r&&r.startsWith('asset:')) u.add(r.slice(6)); }; project.pads.forEach(ref);
   for(const s of project.scenes){ if(s.backdrop.type==='asset') u.add(s.backdrop.id); ref(s.ambience); ref(s.music); s.items.forEach(i=>u.add(i.assetId)); if(s.script) u.add(s.script); if(s.take){ (s.take.voices||[]).forEach(v=>u.add(v.assetId)); (s.take.fx||[]).forEach(f=>ref(f.ref)); } } for(const id of [...u]){ const a=project.assets[id]; if(a&&a.src) u.add(a.src.id); } return u; }
@@ -752,7 +758,7 @@ async function exportRealtime(scenes,total,audio,cw,ch,prog,Q){ // older browser
   const mr=new MediaRecorder(st,{mimeType:type,videoBitsPerSecond:Q.vb,audioBitsPerSecond:Q.ab}),parts=[]; mr.ondataavailable=e=>e.data.size&&parts.push(e.data); const done=new Promise(r=>mr.onstop=r);
   frameAt(c,scenes,0,cw); mr.start(1000); const s=ac.createBufferSource(); s.buffer=audio; s.connect(dst); const t0=ac.currentTime+.05; s.start(t0); let gaps=0,last=0,stop=null;
   try{
-    await new Promise((res,rej)=>{ const onHide=()=>{ if(document.hidden) rej(HIDDEN); }; document.addEventListener('visibilitychange',onHide); stop=()=>document.removeEventListener('visibilitychange',onHide); const go=(now)=>{ if(expCancel) return rej(CANCEL); if(document.hidden) return rej(HIDDEN); if(last&&now-last>250) gaps++; last=now; const t=ac.currentTime-t0; if(t>=total) return res(); frameAt(c,scenes,Math.max(0,t),cw); prog('Keep this tab showing while it records… '+Math.round(t/total*100)+'%',t/total); requestAnimationFrame(go); }; requestAnimationFrame(go); });
+    await new Promise((res,rej)=>{ const onHide=()=>{ if(document.hidden) rej(HIDDEN); }; document.addEventListener('visibilitychange',onHide); stop=()=>document.removeEventListener('visibilitychange',onHide); const go=(now)=>{ if(expCancel) return rej(CANCEL); if(document.hidden) return rej(HIDDEN); if(last&&now-last>250) gaps++; last=now; const t=ac.currentTime-t0; if(t>=total) return res(); frameAt(c,scenes,Math.max(0,t),cw); prog('Keep this tab showing while it records… '+Math.round(clamp(t/total,0,1)*100)+'%',clamp(t/total,0,1)); requestAnimationFrame(go); }; requestAnimationFrame(go); });
     await new Promise(r=>setTimeout(r,150));
   }catch(e){ try{ s.stop(); }catch(_){} mr.stop(); await done; st.getTracks().forEach(t=>t.stop()); throw e; }
   finally{ stop&&stop(); }
@@ -774,7 +780,7 @@ function renderQual(total){ const box=$('expQual'); let saved='standard'; try{ s
     const t=document.createElement('span'),b=document.createElement('b'),s=document.createElement('small'); b.textContent=q.label; s.textContent=q.hint; t.append(b,s); const mb=document.createElement('span'); mb.className='mb'; const v=estMB(q,total); mb.textContent='about '+(v<10?v.toFixed(1):Math.round(v))+' MB'; l.append(r,t,mb); box.append(l); } }
 let expResults=[];
 function showResult(i){ const r=expResults[i]; $('expVideo').src=r.url; }
-async function runExport(){ const all=project.scenes.filter(s=>s.take),Q=QUAL[qualPick()],cw=Q.w,chh=Math.round(cw*H/W/2)*2,each=document.querySelector('input[name=expKind]:checked').value==='each'&&all.length>1;
+async function runExport(){ const all=project.scenes.filter(inVideo),Q=QUAL[qualPick()],cw=Q.w,chh=Math.round(cw*H/W/2)*2,each=document.querySelector('input[name=expKind]:checked').value==='each'&&all.length>1;
   const jobs=each?all.map(s=>({scenes:[s],n:project.scenes.indexOf(s)+1})):[{scenes:all}]; expCancel=false; expResults.forEach(r=>URL.revokeObjectURL(r.url)); expResults=[];
   $('expSetup').hidden=true; $('expRun').hidden=false; $('expCancelRun').disabled=false; let lock=null; try{ lock=await navigator.wakeLock?.request('screen'); }catch(_){}
   const guard=e=>{ e.preventDefault(); e.returnValue=''; }; window.addEventListener('beforeunload',guard);
@@ -784,7 +790,12 @@ async function runExport(){ const all=project.scenes.filter(s=>s.take),Q=QUAL[qu
     showResult(0); const one=expResults.length===1,dl=$('expDl'); dl.hidden=!one; $('expZip').hidden=one; if(one){ dl.href=expResults[0].url; dl.download=expResults[0].name; }
     const list=$('expList'); list.innerHTML=''; if(!one) expResults.forEach((r,i)=>{ const row=document.createElement('div'); row.className='expRow'; const b=document.createElement('b'); b.textContent=`${r.label} (${fmt(r.dur)})`; const w=document.createElement('button'); w.textContent='▶ Watch'; w.onclick=()=>{ showResult(i); $('expVideo').play().catch(()=>{}); }; const a=document.createElement('a'); a.className='btn'; a.textContent='Download'; a.href=r.url; a.download=r.name; row.append(b,w,a); list.append(row); });
     $('expNote').textContent=(one?fmt(expResults[0].dur)+' long, ':expResults.length+' videos, ')+(size/1048576).toFixed(1)+' MB, '+ext.toUpperCase()+'.'+(ext==='webm'?' This browser makes WebM, which plays in Chrome and most editors. Safari or Edge may give you MP4.':'')+(expResults.some(r=>r.jumpy)?' This computer struggled, so the movement may look jumpy. Try the Small quality.':'');
-    const files=expResults.map(r=>new File([r.blob],r.name,{type:r.blob.type})); $('expShare').hidden=!(navigator.canShare&&navigator.canShare({files})); $('expShare').onclick=()=>navigator.share({files}).catch(()=>{});
+    /* iPads and iPhones: a web page can't put a file in Photos directly, and a download link just opens the video in
+       Chrome. The share sheet can, with its Save Video option, so there the main button is Save to Photos. */
+    const files=expResults.map(r=>new File([r.blob],r.name,{type:r.blob.type})),canShare=!!(navigator.canShare&&navigator.canShare({files})),apple=APPLE_TOUCH&&canShare;
+    const sh=$('expShare'); sh.hidden=!canShare; sh.classList.toggle('primary',apple); sh.textContent=apple?(one?'📷 Save to Photos':'📷 Save all to Photos'):'Share';
+    sh.onclick=async()=>{ if(apple) toast('Choose “Save Video” to put it in Photos.',4000); try{ await navigator.share({files}); }catch(e){ if(e&&e.name!=='AbortError') toast('Could not open the share menu. Try Download instead.',4000); } };
+    if(apple){ dl.hidden=true; $('expZip').hidden=true; list.querySelectorAll('a.btn').forEach((a,i)=>{ const b=document.createElement('button'); b.textContent='📷 Save'; b.onclick=()=>navigator.share({files:[files[i]]}).catch(()=>{}); a.replaceWith(b); }); }
     $('expRun').hidden=true; $('expDone').hidden=false; }
   catch(e){ $('exportDlg').close(); if(e!==CANCEL){ console.error(e); toast('The video could not be made: '+(e.message||e),8000); } }
   finally{ window.removeEventListener('beforeunload',guard); try{ lock&&lock.release(); }catch(_){} } }
@@ -938,7 +949,7 @@ function wire(){
   $('newBtn').onclick=async()=>{ $('menuDlg').close(); if(!await ask('Start a new project?','Anything you have not saved as a project file will be lost.',[['Cancel',null],['Start new',1,'danger']])) return; await adopt(newProject()); undoStack=[]; redoStack=[]; refreshAll(); autosave(); };
   $('saveBtn').onclick=saveProject; $('openBtn').onclick=()=>{ $('menuDlg').close(); $('openInput').click(); }; $('openInput').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f) openProject(f); };
   $('scriptView').onclick=()=>$('scriptView').hidden=true; $('tplBtn').onclick=()=>{ $('menuDlg').close(); Template.open(); }; $('menuBtn').onclick=()=>$('menuDlg').showModal(); $('menuClose').onclick=()=>$('menuDlg').close(); $('helpBtn').onclick=()=>{ $('menuDlg').close(); $('helpDlg').showModal(); }; $('helpClose').onclick=()=>$('helpDlg').close();
-  $('exportBtn').onclick=()=>{ const ss=project.scenes.filter(s=>s.take); if(!ss.length){ toast('Record a scene first.'); return; } const skipped=project.scenes.length-ss.length; $('expInfo').textContent=`${ss.length} scene${ss.length>1?'s':''}, ${fmt(ss.reduce((a,s)=>a+clipOf(s).len,0))} long.`+(skipped?` ${skipped} scene${skipped>1?'s have':' has'} no recording and will be skipped.`:''); $('expKindWrap').hidden=ss.length<2; renderQual(ss.reduce((a,s)=>a+clipOf(s).len,0)); document.querySelector('input[name=expKind][value=all]').checked=true; $('expSetup').hidden=false; $('expRun').hidden=true; $('expDone').hidden=true; $('exportDlg').showModal(); expRel=quiet(); };
+  $('exportBtn').onclick=()=>{ const ss=project.scenes.filter(inVideo); if(!ss.length){ toast('Record a scene first.'); return; } const skipped=project.scenes.length-ss.length; $('expInfo').textContent=`${ss.length} scene${ss.length>1?'s':''}, ${fmt(ss.reduce((a,s)=>a+clipOf(s).len,0))} long.`+(skipped?` ${skipped} scene${skipped>1?'s have':' has'} no recording (or one too short to see) and will be skipped.`:''); $('expKindWrap').hidden=ss.length<2; renderQual(ss.reduce((a,s)=>a+clipOf(s).len,0)); document.querySelector('input[name=expKind][value=all]').checked=true; $('expSetup').hidden=false; $('expRun').hidden=true; $('expDone').hidden=true; $('exportDlg').showModal(); expRel=quiet(); };
   $('exportDlg').addEventListener('close',()=>{ if(expRel){ expRel(); expRel=null; } });
   $('expCancelRun').onclick=()=>{ expCancel=true; $('expCancelRun').disabled=true; $('expStatus').textContent='Stopping…'; }; $('exportDlg').addEventListener('cancel',e=>{ if(!$('expRun').hidden) e.preventDefault(); }); $('expZip').onclick=downloadZip;
   $('expCancel').onclick=$('expClose').onclick=()=>{ $('expVideo').pause(); $('exportDlg').close(); }; $('expGo').onclick=runExport;
