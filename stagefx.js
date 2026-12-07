@@ -55,17 +55,27 @@ const StageFX=(()=>{
   const noise=(()=>{ const r=rng(919),a=[]; for(let i=0;i<64;i++) a.push(r()-.5); return x=>{ const i=Math.floor(x/60),f=x/60-i,A=a[(i%64+64)%64],B=a[((i+1)%64+64)%64]; return A+(B-A)*f; }; })();
   const edgeY=(x,y0,q)=>y0+2.6*Math.sin(x/97+q*.9)+1.3*Math.sin(x/43+2.1+q*.6)+1.6*noise(x)+1.2*Math.sin(q*1.25);
   function wavePath(c,W,H,y0,q){ c.beginPath(); c.moveTo(-10,H+10); for(let x=-10;x<=W+10;x+=16) c.lineTo(x,edgeY(x,y0,q)); c.lineTo(W+10,H+10); c.closePath(); }
-  let snap=null;
+  /* The ripple copies everything under the water and redraws it in strips, which is heavy on tablets. On the live stage
+     it watches its own cost and steps down if the device struggles: full, then a half-size copy in fewer strips, then off
+     (the wavy edge, tint and flecks stay). It judges by its own drawing time and by the frame rate while things are moving
+     (tablets do much of the drawing later, on the graphics chip). Videos are made frame by frame, so they always get the full ripple. */
+  let snap=null,rq=2,rqCost=0,rqGap=16,rqN=0,rqLast=0;
+  function rqMeasure(ms){ const n=performance.now(),gap=n-rqLast; rqLast=n; if(gap>1000) return; // a pause, not a slow frame
+    rqCost=rqN?rqCost*.85+ms*.15:ms; rqGap=rqN?rqGap*.85+gap*.15:gap;
+    if(++rqN<15) return; if((rqCost>3.5||rqGap>26)&&rq>0){ rq--; rqN=0; } }
   function water(c,W,H,sea,t,shadow){ if(sea==null) return; const y0=sea*H,q=stepT(t);
     if(shadow){ c.save(); wavePath(c,W,H,y0,q); c.fillStyle='rgba(33,23,15,.9)'; c.fill(); c.restore(); return; } // a cardboard wave strip, in shadow: hard, wavy edge
     // In colour the water fades in softly, so it blends with whatever waterline a child has drawn, straight or sloping.
     const F=34,top=y0-F,T=c.getTransform(),sx=T.a,dx0=T.e,dy0=T.f+top*T.d,dw=Math.round(W*sx),dh=Math.round((H-top)*T.d);
     c.save(); c.beginPath(); c.rect(0,top,W,H-top); c.clip();
-    if(dw>0&&dh>0&&c.canvas){ // ripple: everything under the water shifts sideways a little, in bands, building up below the surface
-      if(!snap) snap=mk(dw,dh); if(snap.width!==dw||snap.height!==dh){ snap.width=dw; snap.height=dh; } const sg=snap.getContext('2d'); sg.clearRect(0,0,dw,dh); sg.drawImage(c.canvas,dx0,dy0,dw,dh,0,0,dw,dh);
-      c.setTransform(1,0,0,1,0,0); const band=Math.max(3,Math.round(4*T.d)),amp=1.95*sx,fd=2*F*T.d;
-      for(let y=0;y<dh;y+=band){ const o=amp*Math.sin(y/(9*T.d)+q*2.2)*Math.min(1,y/fd); if(Math.abs(o)<.05) continue; c.drawImage(snap,0,y,dw,band,dx0+o,dy0+y,dw,band); }
-      c.setTransform(T); }
+    const live=!!(c.canvas&&c.canvas.id==='stage'),lvl=live?rq:2;
+    if(dw>0&&dh>0&&c.canvas&&lvl>0){ // ripple: everything under the water shifts sideways a little, in bands, building up below the surface
+      const t0=live?performance.now():0,z=lvl===2?1:.5,sw=Math.max(1,Math.round(dw*z)),sh=Math.max(1,Math.round(dh*z));
+      if(!snap) snap=mk(sw,sh); if(snap.width!==sw||snap.height!==sh){ snap.width=sw; snap.height=sh; } const sg=snap.getContext('2d'); sg.clearRect(0,0,sw,sh); sg.drawImage(c.canvas,dx0,dy0,dw,dh,0,0,sw,sh);
+      c.setTransform(1,0,0,1,0,0); const band=Math.max(3,Math.round((lvl===2?4:9)*T.d)),amp=1.95*sx,fd=2*F*T.d;
+      for(let y=0;y<dh;y+=band){ const o=amp*Math.sin(y/(9*T.d)+q*2.2)*Math.min(1,y/fd); if(Math.abs(o)<.05) continue; const bh=Math.min(band,dh-y); c.drawImage(snap,0,y*z,sw,bh*z,dx0+o,dy0+y,dw,bh); }
+      c.setTransform(T); if(live) rqMeasure(performance.now()-t0); }
+    else if(live&&lvl===0) rqLast=performance.now();
     const g=c.createLinearGradient(0,top,0,H); g.addColorStop(0,'rgba(55,155,170,0)'); g.addColorStop(Math.min(.9,2*F/(H-top)),'rgba(55,155,170,.17)'); g.addColorStop(1,'rgba(25,95,125,.3)'); c.fillStyle=g; c.fillRect(0,top,W,H-top);
     c.lineCap='round'; for(const f of FLECKS){ const x=((f.x*W+f.v*q*6)%W+W)%W,y=y0+14+f.y*(H-y0-20); if(y>H-4) continue; c.strokeStyle='rgba(235,250,255,.16)'; c.lineWidth=2.2; c.beginPath(); c.moveTo(x,y); c.lineTo(x+f.l,y); c.stroke(); }
     c.restore(); }
@@ -91,5 +101,5 @@ const StageFX=(()=>{
     if(v>.72){ const k=(v-.72)/.28,[x,y]=arcPos(W,H,hz,180-k*55); glow(c,x,y,W*.2,'190,215,255',.1+.14*k); } // the moon rises on the left
     for(const L of lights) glow(c,L.x,L.y,L.R*.8,'255,190,95',.32*d);
     c.restore(); }
-  return {screen,silhouette,water,daylight,tintAt};
+  return {screen,silhouette,water,daylight,tintAt,get ripple(){ return rq; },get rippleStats(){ return {rq,rqCost,rqGap,rqN}; }};
 })();
