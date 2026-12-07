@@ -673,19 +673,15 @@ function stopLibPreview(){ if(!libPv) return; libPv.rel&&libPv.rel(); try{ libPv
 async function previewLib(path,btn){ const same=libPv&&libPv.btn===btn; stopLibPreview(); if(same) return; const c=Sound.audioCtx(),me={btn,src:null}; libPv=me; btn.textContent='■'; btn.setAttribute('aria-label',btn.getAttribute('aria-label').replace('Listen to','Stop'));
   try{ const q=await fetch('sounds/'+path.split('/').map(encodeURIComponent).join('/')); if(!q.ok) throw 0; const buf=await decodeBlob(await q.blob()); if(libPv!==me) return; const s=c.createBufferSource(); s.buffer=buf; s.connect(Sound.master(c)); s.onended=()=>{ if(libPv===me) stopLibPreview(); }; me.src=s; me.rel=quiet(); s.start(); }catch(_){ if(libPv===me) stopLibPreview(); toast("That sound couldn't be played."); } }
 function drawThumb(c,s){ const g=c.getContext('2d'); g.setTransform(c.width/W,0,0,c.height/H,0,0); drawScene(g,s,it=>it); }
-function renderScenes(){ if(sd) return; /* don't rebuild the strip under a finger that's dragging it */ const box=$('sceneList'),keep=box.scrollLeft; box.innerHTML=''; project.scenes.forEach((s,i)=>{ const on=s.id===(playing?playing.scene.id:curId),b=document.createElement('button'); b.className='scene'+(on?' on':''); b.dataset.id=s.id; b.title='Hold and drag to move'; b.setAttribute('aria-label','Scene '+(i+1)+(s.take?', recorded':'')+'. Shift and arrow keys move it.');
+function renderScenes(){ if(sd) return; /* don't rebuild the strip under a finger that's dragging it */ const box=$('sceneList'),keep=box.scrollLeft; box.innerHTML=''; project.scenes.forEach((s,i)=>{ const on=s.id===(playing?playing.scene.id:curId),b=document.createElement('button'); b.className='scene'+(on?' on':''); b.dataset.id=s.id; b.title='Hold to move it, or hold and let go for Copy and Delete'; b.setAttribute('aria-label','Scene '+(i+1)+(s.take?', recorded':'')+'. Shift and arrow keys move it; the menu key or Shift F10 opens Copy and Delete.');
     const c=document.createElement('canvas'); c.width=186;c.height=105; drawThumb(c,s); b.append(c); const n=document.createElement('span'); n.className='num'; n.textContent=i+1; b.append(n);
     if(s.shadow){ const g=document.createElement('span'); g.className='sp'; g.textContent='🎭'; g.title='Shadow puppets'; b.append(g); b.setAttribute('aria-label',b.getAttribute('aria-label')+' Shadow puppets.'); }
     if(s.stage&&STAGE_NAMES[s.stage]){ const g=document.createElement('span'); g.className='stg'; g.textContent=s.stage==='next'?'Next':STAGE_NAMES[s.stage]; b.append(g); b.setAttribute('aria-label',b.getAttribute('aria-label')+' '+STAGE_NAMES[s.stage]+'.'); }
     if(s.take){ const t=document.createElement('span'); t.className='tick'; const cl=clipOf(s); t.textContent=(cl.len<s.take.dur-.01?'✂ ':'')+fmt(cl.len); b.append(t); }
-    if(on&&mode==='setup'){ const x=document.createElement('span'); x.className='trash'; x.textContent='🗑'; x.setAttribute('role','button'); x.setAttribute('aria-label','Delete scene '+(i+1)); x.onpointerdown=e=>e.stopPropagation(); x.onclick=e=>{ e.stopPropagation(); deleteScene(); }; b.append(x); }
     b.onclick=()=>{ if(mode==='play'&&playing){ if(s.id!==curId||!playing.preview) previewOther(s); return; } if(mode!=='setup'||sceneDragged) return; const was=curId; curId=s.id; selId=null; refreshAll(); if(was!==s.id&&project.scenes.length>1) dragTip(); };
-    b.addEventListener('pointerdown',e=>sceneDown(e,b)); b.oncontextmenu=e=>e.preventDefault();
-    b.onkeydown=e=>{ if(mode!=='setup') return; if(e.shiftKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){ e.preventDefault(); e.stopPropagation(); curId=s.id; moveScene(e.key==='ArrowLeft'?-1:1); $('sceneList').querySelector('.scene.on')?.focus(); } else if(e.key==='Delete'){ e.preventDefault(); e.stopPropagation(); curId=s.id; deleteScene(); } };
+    b.addEventListener('pointerdown',e=>sceneDown(e,b)); b.oncontextmenu=e=>{ e.preventDefault(); if(mode==='setup'&&e.pointerType!=='touch'&&!sd) sceneMenu(s); }; // right-click: the scene menu
+    b.onkeydown=e=>{ if(mode!=='setup') return; if(e.shiftKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){ e.preventDefault(); e.stopPropagation(); curId=s.id; moveScene(e.key==='ArrowLeft'?-1:1); $('sceneList').querySelector('.scene.on')?.focus(); } else if(e.key==='Delete'){ e.preventDefault(); e.stopPropagation(); curId=s.id; deleteScene(); } else if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){ e.preventDefault(); sceneMenu(s); } };
     box.append(b); });
-  const con=document.createElement('button'); con.id='contScene'; const ci=project.scenes.indexOf(cur())+1; con.title='Make a copy of scene '+ci+' (cutouts, recording and sounds), straight after it'; con.setAttribute('aria-label','Copy scene '+ci);
-  const mini=document.createElement('span'); mini.className='mini'; const mc=document.createElement('canvas'); mc.width=96; mc.height=54; drawThumb(mc,cur()); const mn=document.createElement('span'); mn.className='num'; mn.textContent=ci; mini.append(mc,mn);
-  const ml=document.createElement('span'); ml.textContent='⧉ Copy scene'; con.append(mini,ml); con.disabled=mode!=='setup'; con.onclick=copyScene; box.append(con);
   const add=document.createElement('button'); add.id='addScene'; add.innerHTML='<span class="plus" aria-hidden="true">＋</span> New scene'; add.title='Add a new scene'; add.setAttribute('aria-label','Add a new scene'); add.onclick=newScene; box.append(add);
   box.scrollLeft=keep; }
 /* A copy goes straight after the original, with everything in it: cutouts, recording, sounds. */
@@ -694,22 +690,47 @@ function copyScene(){ if(mode!=='setup') return; checkpoint(); const s=cur(),c=J
   if(c.take){ const tr={}; for(const k in c.take.tracks) tr[ids.get(k)||k]=c.take.tracks[k]; c.take.tracks=tr; }
   const i=project.scenes.indexOf(s); project.scenes.splice(i+1,0,c); curId=c.id; selId=null; refreshAll(); dirty(); toast('Scene '+(i+1)+' copied. The copy is scene '+(i+2)+'.'); dragTip(); }
 // Shown a couple of times, so kids find out that scenes can be dragged into a new order.
-function dragTip(){ let n=0; try{ n=+localStorage.getItem('ca-dragtip')||0; if(n>=2) return; localStorage.setItem('ca-dragtip',n+1); }catch(_){ if(dragTip.done) return; dragTip.done=1; } setTimeout(()=>toast(matchMedia('(pointer:coarse)').matches?'Tip: hold a scene, then drag it to a new spot.':'Tip: drag a scene to a new spot to change the order.',3600),n?0:3700); }
+function dragTip(){ let n=0; try{ n=+localStorage.getItem('ca-dragtip')||0; if(n>=2) return; localStorage.setItem('ca-dragtip',n+1); }catch(_){ if(dragTip.done) return; dragTip.done=1; } setTimeout(()=>toast('Tip: hold a scene to move it, or hold and let go to copy or delete it.',3600),n?0:3700); }
 function moveScene(d){ const i=project.scenes.indexOf(cur()),j=i+d; if(j<0||j>=project.scenes.length) return; checkpoint(); const [m]=project.scenes.splice(i,1); project.scenes.splice(j,0,m); renderScenes(); dirty(); }
 async function deleteScene(){ if(mode!=='setup') return; if(project.scenes.length<2){ toast('A story needs at least one scene.'); return; } const s=cur(); if((s.take||s.items.length)&&!await ask('Delete scene '+(project.scenes.indexOf(s)+1)+'?',(s.take?'Its recording goes too. ':'')+'You can Undo.',[['Keep it',null],['Delete',1,'danger']])) return; checkpoint(); const i=project.scenes.indexOf(s); project.scenes.splice(i,1); curId=project.scenes[Math.max(0,i-1)].id; selId=null; refreshAll(); dirty(); }
-/* Reorder scenes by dragging: mouse drags straight away; touch needs a short hold, so a swipe still scrolls the strip. */
-let sd=null,sceneDragged=false;
-function sceneDown(e,b){ if(mode!=='setup'||e.button>0) return; sd={b,id:e.pointerId,x:e.clientX,y:e.clientY,on:false,pan:false,scroll0:$('sceneList').scrollLeft,touch:e.pointerType!=='mouse'}; if(sd.touch) sd.timer=setTimeout(()=>{ if(sd&&!sd.on) liftScene(); },380); }
+/* Scenes, by holding a thumbnail (mouse or finger): after a short hold it lifts (a little bigger, tilted) and follows you,
+   and a line between the thumbnails shows where it will land; let go to drop it there. Hold and let go without moving
+   for the scene menu (Copy, Delete). Moving before the hold finishes scrolls the strip, so a swipe still scrolls. */
+let sd=null,sceneDragged=false; const HOLD_MS=420;
+async function sceneMenu(s){ if(mode!=='setup') return; curId=s.id; selId=null; refreshAll(); const n=project.scenes.indexOf(s)+1;
+  const v=await ask('Scene '+n,'',[['⧉ Copy','copy','primary'],['🗑 Delete','del','danger'],['Cancel',null]]);
+  if(v==='copy') copyScene(); else if(v==='del') deleteScene(); }
+function sceneDown(e,b){ if(mode!=='setup'||e.button>0) return; const box=$('sceneList'),col=getComputedStyle(box).flexDirection.startsWith('column');
+  sd={b,id:e.pointerId,x:e.clientX,y:e.clientY,on:false,pan:false,col,scroll0:col?box.scrollTop:box.scrollLeft,moved:false};
+  sd.timer=setTimeout(()=>{ if(sd&&!sd.on&&!sd.pan) liftScene(); },HOLD_MS); }
 function liftScene(){ sd.on=true; sd.b.classList.add('lifted'); try{ sd.b.setPointerCapture(sd.id); }catch(_){} try{ navigator.vibrate&&navigator.vibrate(15); }catch(_){} }
-window.addEventListener('pointermove',e=>{ if(!sd||e.pointerId!==sd.id) return; const box=$('sceneList');
-  if(sd.pan){ box.scrollLeft=sd.scroll0-(e.clientX-sd.x); return; } // thumbnails don't let the browser scroll (it fights the drag), so a swipe scrolls them here
-  if(!sd.on){ if(Math.hypot(e.clientX-sd.x,e.clientY-sd.y)<8) return; if(sd.touch){ clearTimeout(sd.timer); sd.pan=true; return; } liftScene(); }
-  placeScene(e.clientX); const r=box.getBoundingClientRect(); if(e.clientX<r.left+40) box.scrollLeft-=14; else if(e.clientX>r.right-40) box.scrollLeft+=14; });
-function placeScene(cx){ const box=$('sceneList'); const others=[...box.querySelectorAll('.scene')].filter(o=>o!==sd.b), before=others.find(o=>{ const r=o.getBoundingClientRect(); return cx<r.left+r.width/2; })||$('contScene');
-  if(sd.b.nextSibling!==before) box.insertBefore(sd.b,before); }
-const sceneUp=e=>{ if(!sd||e.pointerId!==sd.id) return; clearTimeout(sd.timer); if(sd.on&&e.type==='pointerup') placeScene(e.clientX); const was=sd; sd=null; if(was.pan){ sceneDragged=true; setTimeout(()=>sceneDragged=false,50); } if(!was.on) return; was.b.classList.remove('lifted');
-  const order=[...$('sceneList').querySelectorAll('.scene')].map(o=>o.dataset.id); sceneDragged=true; setTimeout(()=>sceneDragged=false,50);
-  if(order.join()!==project.scenes.map(s=>s.id).join()){ checkpoint(); project.scenes.sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id)); dirty(); } curId=was.b.dataset.id; selId=null; refreshAll(); };
+function dropAt(c){ // where the lifted scene would land: its index among the others, and where to draw the line
+  const box=$('sceneList'),others=[...box.querySelectorAll('.scene')].filter(o=>o!==sd.b),R=o=>o.getBoundingClientRect(),mid=o=>sd.col?R(o).top+R(o).height/2:R(o).left+R(o).width/2;
+  let k=others.findIndex(o=>c<mid(o)); if(k<0) k=others.length;
+  const br=box.getBoundingClientRect(),gap=parseFloat(getComputedStyle(box).gap)||8,a=k<others.length?R(others[k]):null,p=k>0?R(others[k-1]):null;
+  const at=sd.col?(a?a.top-gap/2:p.bottom+gap/2)-br.top+box.scrollTop:(a?a.left-gap/2:p.right+gap/2)-br.left+box.scrollLeft;
+  return {k,at}; }
+function showDropLine(c){ const box=$('sceneList'); let ln=$('dropLine'); if(!ln){ ln=document.createElement('div'); ln.id='dropLine'; ln.setAttribute('aria-hidden','true'); } if(ln.parentNode!==box) box.append(ln);
+  const {at}=dropAt(c); ln.classList.toggle('col',sd.col); if(sd.col) ln.style.top=at+'px', ln.style.left=''; else ln.style.left=at+'px', ln.style.top=''; ln.hidden=false; }
+function hideDropLine(){ const ln=$('dropLine'); if(ln) ln.remove(); }
+window.addEventListener('pointermove',e=>{ if(!sd||e.pointerId!==sd.id) return; const box=$('sceneList'),dx=e.clientX-sd.x,dy=e.clientY-sd.y;
+  if(sd.pan){ if(sd.col) box.scrollTop=sd.scroll0-dy; else box.scrollLeft=sd.scroll0-dx; return; } // thumbnails don't let the browser scroll (it fights the drag), so a swipe scrolls them here
+  if(!sd.on){ if(Math.hypot(dx,dy)<8) return; clearTimeout(sd.timer); sd.pan=true; return; }
+  if(Math.hypot(dx,dy)>=8) sd.moved=true; if(!sd.moved) return;
+  const sc=(sd.col?box.scrollTop:box.scrollLeft)-sd.scroll0; sd.b.style.setProperty('--dx',(sd.col?0:dx+sc)+'px'); sd.b.style.setProperty('--dy',(sd.col?dy+sc:0)+'px');
+  showDropLine(sd.col?e.clientY:e.clientX);
+  const r=box.getBoundingClientRect(),c=sd.col?e.clientY:e.clientX,lo=sd.col?r.top:r.left,hi=sd.col?r.bottom:r.right; // near an end: scroll that way
+  if(c<lo+40){ if(sd.col) box.scrollTop-=14; else box.scrollLeft-=14; } else if(c>hi-40){ if(sd.col) box.scrollTop+=14; else box.scrollLeft+=14; } });
+const sceneUp=e=>{ if(!sd||e.pointerId!==sd.id) return; clearTimeout(sd.timer); const was=sd;
+  if(was.pan){ sd=null; sceneDragged=true; setTimeout(()=>sceneDragged=false,50); return; }
+  if(!was.on){ sd=null; return; } // a quick tap: the click picks the scene
+  const drop=was.moved&&e.type==='pointerup'?dropAt(was.col?e.clientY:e.clientX):null; sd=null; hideDropLine();
+  was.b.classList.remove('lifted'); was.b.style.removeProperty('--dx'); was.b.style.removeProperty('--dy'); sceneDragged=true; setTimeout(()=>sceneDragged=false,50);
+  const s=project.scenes.find(x=>x.id===was.b.dataset.id); if(!s) return;
+  if(!was.moved){ if(e.type==='pointerup') sceneMenu(s); else renderScenes(); return; } // held and let go without moving: the scene menu
+  const from=project.scenes.indexOf(s),order=project.scenes.filter(x=>x!==s); order.splice(drop?drop.k:from,0,s);
+  if(order.some((x,i)=>x!==project.scenes[i])){ checkpoint(); project.scenes.splice(0,project.scenes.length,...order); dirty(); }
+  curId=s.id; selId=null; refreshAll(); };
 window.addEventListener('pointerup',sceneUp); window.addEventListener('pointercancel',sceneUp);
 $('sceneList').addEventListener('touchmove',e=>{ if(sd&&sd.on) e.preventDefault(); },{passive:false});
 function showCurrentScene(){ const on=$('sceneList').querySelector('.scene.on'); if(on) on.scrollIntoView({block:'nearest',inline:'nearest'}); }
