@@ -59,9 +59,7 @@ async function loadAuto(){ try{ const d=await DB(); const v=await new Promise((r
 const loadingImgs=new Map(),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function loadImg(a){
   if(imgs.has(a.id)) return imgs.get(a.id); if(loadingImgs.has(a.id)) return loadingImgs.get(a.id);
-  const p=(async()=>{ let err; for(let t=0;t<4;t++){ const url=URL.createObjectURL(a.blob),im=new Image();
-      try{ await new Promise((res,rej)=>{ im.onload=res; im.onerror=()=>rej(new Error('image did not load')); im.src=url; }); try{ await im.decode(); }catch(_){} if(!im.naturalWidth) throw new Error('empty image'); return im; }
-      catch(e){ err=e; URL.revokeObjectURL(url); await sleep(120*(t+1)); } } throw err; })();
+  const p=loadPicture(a.blob);
   loadingImgs.set(a.id,p); let im; try{ im=await p; } finally{ loadingImgs.delete(a.id); } imgs.set(a.id,im);
   if(a.kind==='cutout'){ const k=Math.min(1,256/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas'); c.width=Math.max(1,im.naturalWidth*k|0); c.height=Math.max(1,im.naturalHeight*k|0);
     const g=c.getContext('2d',{willReadFrequently:true}); g.drawImage(im,0,0,c.width,c.height); const D=g.getImageData(0,0,c.width,c.height).data,al=new Uint8Array(c.width*c.height); for(let i=0;i<al.length;i++) al[i]=D[i*4+3]; hitMaps.set(a.id,{w:c.width,h:c.height,a:al}); }
@@ -76,8 +74,11 @@ function addAsset(kind,blob,name,w,h){ const a={id:uid(),kind,blob,name,w,h}; pr
 /* A cutout keeps the bit of photo it was cut from (a.src = {id, box, gain}), so ✏️ can fix it later and Add can bring back what was cut off. */
 async function keepSource(a,info){ if(!info||!info.src) return; try{ const c=info.src,blob=await new Promise(r=>c.toBlob(r,info.png?'image/png':'image/jpeg',.85)); if(!blob) return;
   const s=addAsset('source',blob,'Photo for '+(a.name||'cutout'),c.width,c.height); a.src={id:s.id,box:info.box.map(v=>Math.round(v*100)/100),gain:info.gain||1}; }catch(e){ console.warn('source',e); } }
-async function editCutout(id){ if(mode!=='setup') return; const a=project.assets[id]; if(!a) return; const im=await loadImg(a),S=a.src&&project.assets[a.src.id]; let c=document.createElement('canvas'),box,gain=1;
-  if(S){ const u=URL.createObjectURL(S.blob),si=new Image(); try{ si.src=u; await si.decode(); } finally{ URL.revokeObjectURL(u); } c.width=si.naturalWidth; c.height=si.naturalHeight; c.getContext('2d').drawImage(si,0,0); box=a.src.box; gain=a.src.gain||1; }
+async function editCutout(id){ if(mode!=='setup') return; const a=project.assets[id]; if(!a) return; let im,si=null,S=a.src&&project.assets[a.src.id];
+  try{ im=await loadImg(a); if(S) si=await loadPicture(S.blob); }
+  catch(_){ if(!im){ toast("This cutout couldn't be opened. Try again in a moment.",4000); return; } S=null; } // no photo after all: edit the cutout itself
+  let c=document.createElement('canvas'),box,gain=1;
+  if(S&&si){ c.width=si.naturalWidth; c.height=si.naturalHeight; c.getContext('2d').drawImage(si,0,0); if(si.__url) URL.revokeObjectURL(si.__url); box=a.src.box; gain=a.src.gain||1; }
   else { c.width=im.naturalWidth; c.height=im.naturalHeight; c.getContext('2d').drawImage(im,0,0); box=[0,0,c.width,c.height]; } // no photo kept (older or library cutouts): it can be trimmed, and what's trimmed can be added back later
   Cut.edit(c,cut=>applyFix(a,cut,box),null,{mask:im,box,gain,opacity:a.opacity??1}); }
 /* Swap in the fixed cutout everywhere it's used, without anything jumping: the picture may have grown or shrunk,

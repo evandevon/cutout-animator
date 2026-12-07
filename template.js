@@ -128,7 +128,7 @@ const Template=(()=>{
       for(let p=1;p<=pdf.numPages;p++){ const page=await pdf.getPage(p),v0=page.getViewport({scale:1}),v=page.getViewport({scale:Math.min(4,WORK_EDGE/Math.max(v0.width,v0.height))}),c=document.createElement('canvas'); c.width=v.width|0;c.height=v.height|0; await page.render({canvasContext:c.getContext('2d',{willReadFrequently:true}),viewport:v}).promise; page.cleanup(); await each(c,file.name+' p'+p,pdf.numPages); } pdf.destroy(); return; }
     let bmp; try{ bmp=await createImageBitmap(file,{imageOrientation:'from-image'}); }catch(_){ bmp=null; }
     if(bmp){ const c=toWork(bmp,bmp.width,bmp.height); bmp.close&&bmp.close(); await each(c,file.name,1); return; }
-    const u=URL.createObjectURL(file),im=new Image(); im.src=u; await im.decode(); const c=toWork(im,im.naturalWidth,im.naturalHeight); URL.revokeObjectURL(u); await each(c,file.name,1);
+    const im=await loadPicture(file); const c=toWork(im,im.naturalWidth,im.naturalHeight); if(im.__url) URL.revokeObjectURL(im.__url); await each(c,file.name,1);
   }
 
   /* ---- dialog ---- */

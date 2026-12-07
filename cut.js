@@ -148,10 +148,10 @@ const Cut = (() => {
     requestAnimationFrame(recompute);
   }
   async function fromBlob(blob){
-    const u=URL.createObjectURL(blob), im=new Image();
-    try{ im.src=u; await im.decode(); setImage(im,im.naturalWidth,im.naturalHeight); }
+    let p=null;
+    try{ p=await loadPicture(blob); setImage(p,p.naturalWidth,p.naturalHeight); }
     catch(_){ toast("That picture couldn't be opened. Try a PNG or JPEG."); }
-    finally{ URL.revokeObjectURL(u); }
+    finally{ if(p&&p.__url) URL.revokeObjectURL(p.__url); }
   }
   function rebake(fn,rot){
     const c=document.createElement('canvas'); c.width=rot?H:W; c.height=rot?W:H; const g=c.getContext('2d',{willReadFrequently:true}); fn(g,c); g.drawImage(src,0,0);

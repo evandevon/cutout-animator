@@ -161,7 +161,7 @@ const Library=(()=>{
 
   /* Rasterise with a paper-white edge, so premade pieces look cut out like students' drawings. */
   async function raster(item,maxEdge){
-    const im=new Image(); im.src=picOf(item); await im.decode();
+    const im=await loadPicture(picOf(item));
     const nw=im.naturalWidth||+item.svg.match(/width="(\d+)"/)[1],nh=im.naturalHeight||+item.svg.match(/height="(\d+)"/)[1],k=maxEdge/Math.max(nw,nh),pad=Math.round(maxEdge*.014),w=Math.round(nw*k)+pad*2,h=Math.round(nh*k)+pad*2,cv=document.createElement('canvas'); cv.width=w;cv.height=h; const g=cv.getContext('2d');
     for(let i=0;i<16;i++){ const a=i/8*Math.PI; g.drawImage(im,pad+Math.cos(a)*pad,pad+Math.sin(a)*pad,w-pad*2,h-pad*2); }
     g.globalCompositeOperation='source-in'; g.fillStyle='#fff'; g.fillRect(0,0,w,h); g.globalCompositeOperation='source-over'; g.drawImage(im,pad,pad,w-pad*2,h-pad*2);
