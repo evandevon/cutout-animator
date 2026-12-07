@@ -140,22 +140,44 @@ function sceneMats(scene,poseOf,t,anim=true,wob=null){ const by=new Map(scene.it
 const opacityOf=it=>{ const a=it&&project.assets[it.assetId]; return a&&a.opacity!=null?a.opacity:1; };
 function drawWith(c,e){ if(!e||!e.im) return; const m=e.m,w=e.im.naturalWidth,h=e.im.naturalHeight; c.save(); c.globalAlpha*=opacityOf(e.it); c.transform(m[0],m[1],m[2],m[3],m[4],m[5]);
   const E=e.it&&e.it.edge?paperEdge(e.im):null; if(E) c.drawImage(E.c,-w/2-E.pad,-h/2-E.pad); else c.drawImage(e.im,-w/2,-h/2,w,h); c.restore(); }
-/* "Paper edge": a rough white border, as if the drawing was cut out with scissors a little way outside the lines,
-   with a soft shadow so it looks like paper sitting on the backdrop. Made once per picture and kept. */
+/* "Paper edge": a solid white paper border, as if the drawing was cut out with scissors a little way outside the lines:
+   one continuous cut line made of straight snips with a few gentle curves, never gaps or holes (the paper inside is solid).
+   It sits on the backdrop with a soft shadow. Made once per picture and kept.
+   How: the drawing's outline, pushed out a little, is traced as a closed shape for each separate piece, simplified into
+   straight cuts (never coming closer to the drawing than about half the border), and some cuts get a slight outward curve. */
 const edges=new WeakMap();
 function paperEdge(im){ let E=edges.get(im); if(E) return E; const w=im.naturalWidth,h=im.naturalHeight; if(!w||!h||!im.complete) return null;
   const r=Math.round(clamp(Math.max(w,h)*.024,5,34)),pad=r+Math.ceil(r*.6)+4,W2=w+2*pad,H2=h+2*pad;
+  // the drawing's shape, grown by r, at a working size for tracing
   const sil=document.createElement('canvas'); sil.width=W2; sil.height=H2; const g=sil.getContext('2d'); g.drawImage(im,pad,pad,w,h); g.globalCompositeOperation='source-in'; g.fillStyle='#fff'; g.fillRect(0,0,W2,H2);
-  const grow=k=>{ const o=document.createElement('canvas'); o.width=W2; o.height=H2; const q=o.getContext('2d',{willReadFrequently:true}); const n=Math.max(12,Math.round(k*1.6));
-    q.drawImage(sil,0,0); for(const f of [1,.55]) for(let i=0;i<n;i++){ const a=i/n*Math.PI*2; q.drawImage(sil,Math.cos(a)*k*f,Math.sin(a)*k*f); } return q.getImageData(0,0,W2,H2).data; };
-  const outer=grow(r),inner=grow(r*.4);
-  // a coarse grid of random values, blended between grid points: where it's high the border reaches out, where it's low it's trimmed close
-  const cell=Math.max(4,r*1.5),gw=Math.ceil(W2/cell)+2,gh=Math.ceil(H2/cell)+2,G=new Float32Array(gw*gh); let seed=(w*73856093^h*19349663)>>>0; const rnd=()=>((seed=Math.imul(seed^seed>>>15,2246822519)+0x9e3779b9>>>0)/4294967296); for(let i=0;i<G.length;i++) G[i]=rnd();
-  const out=document.createElement('canvas'); out.width=W2; out.height=H2; const oc=out.getContext('2d'),id=oc.createImageData(W2,H2),D=id.data;
-  for(let y=0;y<H2;y++){ const gy=y/cell,y0=gy|0,fy=gy-y0; for(let x=0;x<W2;x++){ const i=(y*W2+x)*4,o=outer[i+3]; if(!o) continue; let a=inner[i+3];
-      if(a<255){ const gx=x/cell,x0=gx|0,fx=gx-x0,j=y0*gw+x0,v=(G[j]*(1-fx)+G[j+1]*fx)*(1-fy)+(G[j+gw]*(1-fx)+G[j+gw+1]*fx)*fy; a=Math.max(a,o*clamp((v-.4)*9,0,1)); }
-      D[i]=D[i+1]=D[i+2]=255; D[i+3]=a; } }
-  oc.putImageData(id,0,0); const c=document.createElement('canvas'); c.width=W2; c.height=H2; const cc=c.getContext('2d');
+  const sc=Math.min(1,420/Math.max(W2,H2)),mw=Math.max(3,Math.ceil(W2*sc)),mh=Math.max(3,Math.ceil(H2*sc)),rs=r*sc;   // grown and traced at a small working size: quick, and the cut doesn't need more detail
+  const small=document.createElement('canvas'); small.width=mw; small.height=mh; small.getContext('2d').drawImage(sil,0,0,mw,mh);
+  const mc=document.createElement('canvas'); mc.width=mw; mc.height=mh; const mx=mc.getContext('2d',{willReadFrequently:true}),n=Math.max(16,Math.round(rs*2.2));
+  mx.drawImage(small,0,0); for(const f of [1,.66,.33]) for(let i=0;i<n;i++){ const a=i/n*Math.PI*2; mx.drawImage(small,Math.cos(a)*rs*f,Math.sin(a)*rs*f); }
+  const A=mx.getImageData(0,0,mw,mh).data,M=new Uint8Array(mw*mh); for(let i=0;i<M.length;i++) M[i]=A[i*4+3]>90?1:0;
+  let seed=(w*73856093^h*19349663)>>>0; const rnd=()=>((seed=Math.imul(seed^seed>>>15,2246822519)+0x9e3779b9>>>0)/4294967296);
+  // each separate piece: trace its outside edge (holes inside are left as paper)
+  const lab=new Int32Array(mw*mh),D8=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]],fg=(x,y)=>x>=0&&y>=0&&x<mw&&y<mh&&M[y*mw+x]===1,loops=[]; let nl=0;
+  for(let p0=0;p0<M.length;p0++){ if(!M[p0]||lab[p0]) continue; nl++; const st=[p0]; lab[p0]=nl; let area=0; while(st.length){ const p=st.pop(); area++; const x=p%mw,y=(p/mw)|0; for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){ const q=(y+dy)*mw+x+dx; if(fg(x+dx,y+dy)&&!lab[q]){ lab[q]=nl; st.push(q); } } }
+    const sx=p0%mw,sy=(p0/mw)|0,pts=[[sx,sy]]; let x=sx,y=sy,d=4,guard=mw*mh*4; // Moore tracing, starting from the top-left pixel (its left neighbour is outside)
+    do{ let k=1,found=false; for(;k<=8;k++){ const nd=(d+k)%8; if(fg(x+D8[nd][0],y+D8[nd][1])){ const bx=x+D8[(nd+7)%8][0],by=y+D8[(nd+7)%8][1]; x+=D8[nd][0]; y+=D8[nd][1]; d=D8.findIndex(v=>v[0]===bx-x&&v[1]===by-y); found=true; break; } }
+      if(!found) break; pts.push([x,y]); } while((x!==sx||y!==sy)&&--guard>0);
+    if(pts.length>=3) loops.push(pts); }
+  // simplify into straight cuts (Ramer-Douglas-Peucker), staying within tol of the grown outline
+  const tol=Math.max(1,r*.4*sc),rdp=(P)=>{ if(P.length<3) return P; let md=0,mi=0; const [ax,ay]=P[0],[bx,by]=P[P.length-1],L=Math.hypot(bx-ax,by-ay)||1;
+    for(let i=1;i<P.length-1;i++){ const dd=Math.abs((by-ay)*P[i][0]-(bx-ax)*P[i][1]+bx*ay-by*ax)/L; if(dd>md){ md=dd; mi=i; } }
+    return md>tol?[...rdp(P.slice(0,mi+1)).slice(0,-1),...rdp(P.slice(mi))]:[P[0],P[P.length-1]]; };
+  const out=document.createElement('canvas'); out.width=W2; out.height=H2; const oc=out.getContext('2d'); oc.fillStyle='#fff'; oc.beginPath();
+  for(const L of loops){ let far=0,fd=0; for(let i=1;i<L.length;i++){ const dd=Math.hypot(L[i][0]-L[0][0],L[i][1]-L[0][1]); if(dd>fd){ fd=dd; far=i; } }
+    const P=[...rdp(L.slice(0,far+1)).slice(0,-1),...rdp([...L.slice(far),L[0]]).slice(0,-1)].map(([x,y])=>[(x+.5)/sc,(y+.5)/sc]); if(P.length<3) continue;
+    let ar=0; for(let i=0;i<P.length;i++){ const a=P[i],b=P[(i+1)%P.length]; ar+=a[0]*b[1]-b[0]*a[1]; } const sgn=ar>0?1:-1; // which side is outside
+    oc.moveTo(P[0][0],P[0][1]);
+    for(let i=0;i<P.length;i++){ const a=P[i],b=P[(i+1)%P.length],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);
+      if(len>r*1.4&&rnd()<.35){ const bow=len*(.06+rnd()*.08),nx=-dy/len*sgn,ny=dx/len*sgn; oc.quadraticCurveTo((a[0]+b[0])/2-nx*bow,(a[1]+b[1])/2-ny*bow,b[0],b[1]); } // a gentle curve, bulging outwards
+      else oc.lineTo(b[0],b[1]); }                                                                                                                                 // a straight snip
+    oc.closePath(); }
+  oc.fill('nonzero'); oc.drawImage(sil,0,0); // never trims into the drawing itself
+  const c=document.createElement('canvas'); c.width=W2; c.height=H2; const cc=c.getContext('2d');
   cc.save(); cc.shadowColor='rgba(0,0,0,.28)'; cc.shadowBlur=Math.max(2,r*.5); cc.shadowOffsetX=r*.12; cc.shadowOffsetY=r*.22; cc.drawImage(out,0,0); cc.restore();
   cc.drawImage(out,0,0); cc.drawImage(im,pad,pad,w,h); E={c,pad}; edges.set(im,E); return E; }
 /* Drop shadow: a soft shadow just behind each cutout, as if the puppet is held a little in front of the backdrop.
