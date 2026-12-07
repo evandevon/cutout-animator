@@ -233,7 +233,7 @@ function sliderWire(){
 function paintSliders(){ const on=mode==='setup',s=cur(); for(const id of ['todSlider','seaSlider']){ const el=$(id); el.hidden=!on||(id==='todSlider'&&!!s.shadow); if(!el.hidden&&el.paint) el.paint(); }
   const r=cv.getBoundingClientRect(),wr=$('stageWrap').getBoundingClientRect(),k=r.width/VW,left=r.left-wr.left+MX*k,top=r.top-wr.top+MY*k,h=H*k;
   const put=(el,x)=>{ el.style.left=x+'px'; el.style.top=top+'px'; el.style.height=h+'px'; }; put($('todSlider'),left-46); put($('seaSlider'),left+W*k+10);
-  if(playing&&playing.preview&&$('mixCol').children.length&&(mixSpace().w>=2*46)!==!$('mixCol').hidden) trimShow(); else placeMix(); } // moves with the stage when the window changes size
+  if(mode==='play'&&playing&&playing.preview&&$('mixCol').children.length&&(mixSpace().w>=2*46)!==!$('mixCol').hidden) trimShow(); else placeMix(); } // moves with the stage when the window changes size
 function render(){
   const scene=playing?playing.scene:cur(),px=1/vs*dpr;
   ctx.setTransform(1,0,0,1,0,0); ctx.fillStyle='#2d2730'; ctx.fillRect(0,0,cv.width,cv.height);
@@ -500,7 +500,7 @@ async function stopRecording(){ if(mode==='count') return; if(mode!=='rec') retu
   toast('Recorded! Press Preview to watch it.'); }
 async function nextScene(){ if(mode!=='rec'||!nextOpen()) return; const i=project.scenes.indexOf(cur()); finishTake(); const n=project.scenes[i+1]; curId=n.id; selId=null; mode='count'; const buf=await preload(n); renderScenes(); showScript(); renderPads(); beginTake(n,false,buf); }
 function showScript(){ const s=cur(),a=(mode==='rec'||mode==='count')&&s.script&&project.assets[s.script],v=$('scriptView'); v.hidden=!a; if(a){ if(!a.__u) a.__u=URL.createObjectURL(a.blob); $('scriptImg').src=a.__u; } }
-function setLive(on){ if(on) drawer(null); if($('todSlider').paint) setTimeout(paintSliders); document.body.classList.toggle('live',on); document.body.classList.toggle('pv',on&&mode==='play'); showScript(); renderPads(); $('transport').hidden=on; $('recBar').hidden=!on; $('stopBtn').querySelector('.sq').hidden=false; $('stopBtn').lastChild.textContent=' Stop'; $('timer').hidden=false; $('micLevelWrap').hidden=!micOK; $('nextSceneBtn').hidden=true; $('playAllBtn').hidden=!(on&&mode==='play'&&playPreview&&project.scenes.filter(inVideo).length>1); $('timer').textContent='0:00'; resize(); }
+function setLive(on){ if(on) drawer(null); if(!on){ $('mixCol').hidden=true; $('mixRow').hidden=true; } if($('todSlider').paint) setTimeout(paintSliders); document.body.classList.toggle('live',on); document.body.classList.toggle('pv',on&&mode==='play'); showScript(); renderPads(); $('transport').hidden=on; $('recBar').hidden=!on; $('stopBtn').querySelector('.sq').hidden=false; $('stopBtn').lastChild.textContent=' Stop'; $('timer').hidden=false; $('micLevelWrap').hidden=!micOK; $('nextSceneBtn').hidden=true; $('playAllBtn').hidden=!(on&&mode==='play'&&playPreview&&project.scenes.filter(inVideo).length>1); $('timer').textContent='0:00'; resize(); }
 
 /* ---------- live microphone meter and picker ---------- */
 function micPref(v){ try{ if(v===undefined) return localStorage.getItem('ca-mic')||''; localStorage.setItem('ca-mic',v); }catch(_){ return ''; } }
@@ -555,9 +555,9 @@ function mixSet(s,k,v){ if(k==='voice'){ if(v===1) delete s.take.vol; else s.tak
 /* The sliders stand upright in the dark space to the right of the stage, one per kind of sound, so they're easy to drag
    and cover nothing. Where that space is too narrow for them side by side they go two by two; on a very narrow screen
    (a phone) they lie flat in the row under the timeline instead. */
-function mixSpace(){ const r=cv.getBoundingClientRect(),k=r.width/VW; return {k,w:MX*k-16}; }
+function mixSpace(){ const r=cv.getBoundingClientRect(),wr=$('stageWrap').getBoundingClientRect(),k=r.width/VW; return {k,w:wr.right-(r.left+(MX+W)*k)-18}; }
 function placeMix(){ const col=$('mixCol'),n=col.children.length; if(!n||col.hidden) return;
-  const r=cv.getBoundingClientRect(),wr=$('stageWrap').getBoundingClientRect(),k=r.width/VW,left=r.left-wr.left+(MX+W)*k+10,w=MX*k-16;
+  const r=cv.getBoundingClientRect(),wr=$('stageWrap').getBoundingClientRect(),k=r.width/VW,left=r.left-wr.left+(MX+W)*k+10,w=mixSpace().w;
   // as tall as the stage, or taller where there's dark space above and below it (an upright iPad), stopping above the timeline
   const tb=$('trimBar'),floor=(!tb.hidden?tb.getBoundingClientRect().top-wr.top:wr.height)-10,sTop=r.top-wr.top+MY*k,sH=H*k,want=Math.max(sH,Math.min(wr.height*.7,floor-18));
   let top=sTop+sH/2-want/2; top=Math.max(8,Math.min(top,floor-want)); const h=Math.min(want,floor-top);
