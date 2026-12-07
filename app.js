@@ -614,8 +614,8 @@ function renderPads(){ const box=$('padRow'); box.innerHTML=''; renderPadList();
   for(const {k,icon,name} of Weather.KINDS){ const b=document.createElement('button'),on=wxOn(k); b.className='wx'+(on?' on':''); b.setAttribute('aria-pressed',on); b.title=name+(mode==='rec'?': tap to start or stop it':': tap to start the scene with '+name.toLowerCase()); b.innerHTML=`<span aria-hidden="true">${icon}</span><span class="wxName">${name}</span>`;
     b.onpointerdown=e=>{ e.preventDefault(); hitWeather(k,b); }; b.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); hitWeather(k,b); } }; wg.append(b); }
   box.append(wg);
-  // Sound effect buttons only appear while recording (and its countdown). Before that, the Sounds tab's ticks choose them.
-  if(mode==='rec'||mode==='count') scenePads().forEach((r,i)=>{ const b=document.createElement('button'); b.className='pad'; b.innerHTML=(i<9?`<kbd>${i+1}</kbd> `:'')+(isMine(r)?'🎤 ':'🔊 '); b.append(padName(r)); b.onpointerdown=e=>{ e.preventDefault(); hitPad(r); }; b.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); hitPad(r); } };
+  scenePads().forEach((r,i)=>{ const b=document.createElement('button'); b.className='pad'; b.innerHTML=(i<9?`<kbd>${i+1}</kbd> `:'')+(isMine(r)?'🎤 ':'🔊 '); b.append(padName(r)); b.onpointerdown=e=>{ e.preventDefault(); hitPad(r); }; b.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); hitPad(r); } };
+    if(mode==='setup'){ const x=document.createElement('span'); x.className='trash'; x.textContent='🗑'; x.setAttribute('role','button'); x.setAttribute('aria-label','Hide the '+padName(r)+' button on this scene'); x.onpointerdown=e=>{ e.stopPropagation(); e.preventDefault(); }; x.onclick=e=>{ e.stopPropagation(); checkpoint(); cur().pads=(cur().pads||[]).filter(q=>q!==r); renderPads(); dirty(); toast('Hidden on this scene. Tick it in the Sounds tab to bring it back.',2200); }; b.append(x); }
     box.append(b); }); box.hidden=mode==='play'; document.querySelectorAll('#sfxLib input').forEach(c=>{ c.checked=project.pads.includes(refForLib(c.value)); }); resize(); }
 const refForLib=path=>{ const id=Object.keys(project.assets).find(k=>project.assets[k].libPath===path); return id?'asset:'+id:''; };
 const isMine=r=>{ const a=project.assets[r.slice(6)]; return !!(a&&a.mine); };
@@ -852,7 +852,7 @@ function sfxTrimmed(){ const buf=sfxX.buf,d=buf.duration; if(sfxX.a<.005&&sfxX.b
   for(let k=0;k<ch;k++){ const c=buf.getChannelData(k); for(let i=s;i<e;i++) out[i-s]+=c[i]/ch; } const f=Math.min(out.length>>1,Math.round(sr*.008)); for(let i=0;i<f;i++){ out[i]*=i/f; out[out.length-1-i]*=i/f; } return Sound.wav([out],out.length,sr); }
 function swapRef(from,to){ const f=r=>r===from?to:r; project.pads=project.pads.map(f); for(const s of project.scenes){ if(s.pads) s.pads=s.pads.map(f); s.ambience=f(s.ambience); s.music=f(s.music); if(s.take&&s.take.fx) s.take.fx.forEach(x=>x.ref=f(x.ref)); } }
 function sfxKeep(){ if(!sfxX.buf) return; const nm=($('sfxName').value||'My sound').trim().slice(0,30),blob=sfxTrimmed(); checkpoint();
-  if(sfxX.mode==='new'){ const a=addAsset('audio',blob,nm); a.mine=true; addSound('asset:'+a.id); toast('“'+nm+'” is ready. Its button appears while you record this scene.'); }
+  if(sfxX.mode==='new'){ const a=addAsset('audio',blob,nm); a.mine=true; addSound('asset:'+a.id); toast('“'+nm+'” is ready, and its button is on this scene.'); }
   else { const old=project.assets[sfxX.ref.slice(6)]; if(blob===sfxX.blob) old.name=nm; else { const a=addAsset('audio',blob,nm); a.mine=old.mine; a.userSound=old.userSound; swapRef(sfxX.ref,'asset:'+a.id); } toast('Saved. Scenes that use this sound use the new version.'); } // a new asset keeps Undo working
   renderPads(); renderSoundTab(); dirty(); sfxClose(); }
 function sfxWire(){ const cv=$('sfxWave'); let drag=null; const tAt=e=>{ const r=cv.getBoundingClientRect(); return clamp((e.clientX-r.left)/r.width,0,1)*sfxDur(); };
@@ -995,7 +995,7 @@ function wire(){
     if(e.key==='Escape'){ if(mode==='count') askCancelCount(); if(mode==='rec') stopRecording(); if(mode==='play') stopPlay(); return; }
     if(e.key===' '&&mode==='play'&&!$('trimBar').hidden&&tag!=='BUTTON'){ e.preventDefault(); $('trimPlay').click(); return; }
     if(mode==='setup'&&(e.key==='r'||e.key==='R')){ startRecording(false); return; }
-    if(/^[1-9]$/.test(e.key)&&mode==='rec'){ const r=scenePads()[+e.key-1]; if(r) hitPad(r); return; }
+    if(/^[1-9]$/.test(e.key)&&(mode==='rec'||mode==='setup')){ const r=scenePads()[+e.key-1]; if(r) hitPad(r); return; }
     if(mode!=='setup'&&mode!=='rec') return;
     if(e.key==='Tab'&&document.activeElement===cv){ const it=cur().items.filter(x=>mode!=='rec'||!x.fixed); if(it.length){ e.preventDefault(); const i=it.findIndex(x=>x.id===selId); selId=it[(i+(e.shiftKey?-1:1)+it.length)%it.length].id; updateItemBar(); } return; }
     const it=sel(); if(!it) return; const st=e.shiftKey?40:10; let done=true; const once=()=>{ if(mode==='setup'&&!e.repeat) checkpoint(); return target(it); };
