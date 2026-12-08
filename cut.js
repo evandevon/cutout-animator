@@ -8,23 +8,38 @@ const Cut = (() => {
   const MAX_EDGE=1200, OUT_EDGE=1000;
   let onCutout=null,onBackdrop=null,toast=()=>{};
   let stream=null,devices=[],devIdx=0,mode='cutout';
+  const wg=k=>Array.isArray(whiteGain)?whiteGain[k]:whiteGain; // older projects stored one number
   let whiteGain=1,src=null,W=0,H=0,pix=null,hasAlpha=false,auto=null,edit=null,undo=[],tool='lasso',view=null,stroke=null;
   const cv=$('cutCanvas'), cx=cv.getContext('2d');
 
   function autoMask(p,w,h,threshold,keepHoles){
     const N=w*h, st=new Uint8Array(N), bright=new Float32Array(N), cw=new Float32Array(N);
-    const samples=[]; const add=i=>{ const q=i*4; samples.push((p[q]+p[q+1]+p[q+2])/3); };
+    const samples=[],sr=[],sg=[],sb=[]; const add=i=>{ const q=i*4; samples.push((p[q]+p[q+1]+p[q+2])/3); sr.push(p[q]); sg.push(p[q+1]); sb.push(p[q+2]); };
     const step=Math.max(1,Math.floor((w+h)/400));
     for(let x=0;x<w;x+=step){ add(x); add((h-1)*w+x); } for(let y=0;y<h;y+=step){ add(y*w); add(y*w+w-1); }
-    samples.sort((a,b)=>a-b);
+    samples.sort((a,b)=>a-b); for(const a of [sr,sg,sb]) a.sort((m,n)=>m-n);
+    // Paper colour per channel, so a warm (yellow) or cool photo's paper counts as white, not as a coloured drawing.
+    const pc=[sr,sg,sb].map(a=>Math.max(60,a[Math.floor(a.length*.6)]||255));
     const paper=Math.max(60,samples[Math.floor(samples.length*.6)]||255), gain=Math.min(2.2,235/paper);
-    whiteGain=Math.min(1.6,Math.max(1,250/paper));
+    whiteGain=pc.map(v=>Math.min(1.6,Math.max(1,250/v))); // per channel: warm paper comes out white, not yellow
     const DARK=threshold*.6, SAT=34, WHITE=225, BIAS=35;
+    // Light is rarely even across a photo (one end in shadow, warmer near a lamp), so find the paper's colour block by block
+    // and compare each pixel with the paper right around it. Blocks that are mostly drawing take their neighbours' paper,
+    // and anything too dark or too coloured to be paper falls back to the paper colour round the edge.
+    const B=Math.max(12,Math.round(Math.min(w,h)/10)),bx=Math.ceil(w/B),by=Math.ceil(h/B),blk=[],pB=(pc[0]+pc[1]+pc[2])/3;
+    const okPaper=c=>{ const m=(c[0]+c[1]+c[2])/3; if(m<pB*.7) return false; const n=c.map((v,k)=>v/pc[k]*m/((pc[0]+pc[1]+pc[2])/3)); return Math.max(...n.map((v,k)=>Math.abs(v-n[(k+1)%3])))<30; };
+    for(let j=0;j<by;j++)for(let i=0;i<bx;i++){ const ch=[[],[],[]]; for(let y=j*B;y<Math.min(h,(j+1)*B);y+=2)for(let x=i*B;x<Math.min(w,(i+1)*B);x+=2){ const q=(y*w+x)*4; ch[0].push(p[q]); ch[1].push(p[q+1]); ch[2].push(p[q+2]); }
+      const c=ch.map(a=>{ a.sort((m,n)=>m-n); return a[Math.floor(a.length*.8)]||255; }); blk.push(okPaper(c)?c:null); }
+    for(let pass=0;pass<3;pass++){ const nb=blk.map((c,t)=>{ if(c) return c; const i=t%bx,j=(t/bx)|0,acc=[0,0,0]; let n=0; for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){ const ii=i+di,jj=j+dj; if(ii<0||jj<0||ii>=bx||jj>=by) continue; const o=blk[jj*bx+ii]; if(o){ n++; for(let k=0;k<3;k++) acc[k]+=o[k]; } } return n?acc.map(v=>v/n):null; }); for(let t=0;t<blk.length;t++) blk[t]=nb[t]; }
+    for(let t=0;t<blk.length;t++) if(!blk[t]) blk[t]=pc;
+    const local=(x,y,k)=>{ const u=Math.min(bx-1,Math.max(0,(x+.5)/B-.5)),v=Math.min(by-1,Math.max(0,(y+.5)/B-.5)),i0=u|0,j0=v|0,i1=Math.min(bx-1,i0+1),j1=Math.min(by-1,j0+1),fu=u-i0,fv=v-j0;
+      return (blk[j0*bx+i0][k]*(1-fu)+blk[j0*bx+i1][k]*fu)*(1-fv)+(blk[j1*bx+i0][k]*(1-fu)+blk[j1*bx+i1][k]*fu)*fv; };
     const ccx=(w-1)/2,ccy=(h-1)/2,maxR=Math.hypot(ccx,ccy);
     for(let i=0,q=0;i<N;i++,q+=4){
-      const r=p[q],g=p[q+1],b=p[q+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b),br=(r+g+b)/3*gain;
+      const X=i%w,Y=(i/w)|0,bal=[0,1,2].map(k=>Math.min(2.2,235/Math.max(40,local(X,Y,k))));
+      const r=p[q]*bal[0],g=p[q+1]*bal[1],b=p[q+2]*bal[2],mx=Math.max(r,g,b),mn=Math.min(r,g,b),br=(r+g+b)/3;
       bright[i]=br; const x=i%w,y=(i/w)|0; const k=Math.max(0,1-Math.hypot(x-ccx,y-ccy)/maxR); cw[i]=k;
-      st[i]=((mx-mn)*gain>=SAT||br<=DARK+BIAS*k)?1:0;
+      st[i]=((mx-mn)>=SAT||br<=DARK+BIAS*k)?1:0;
     }
     for(let pass=0;pass<3;pass++){
       const addl=[];
@@ -37,8 +52,14 @@ const Cut = (() => {
     // Children's outlines often have small gaps (a pencil skip, a line that doesn't quite meet), and a gap would let the paper
     // flood inside and leave a white ghost see-through. So the flood first runs against outlines thickened by R, which seals
     // gaps up to about 2R wide, then creeps back up to R towards the real line so the edge still sits on the pencil.
-    const R=Math.max(2,Math.round(Math.min(w,h)/45)),thick=new Uint8Array(N),tmp=new Uint8Array(N);
-    for(let y=0;y<h;y++){ let last=-1e9; for(let x=0;x<w;x++){ if(st[y*w+x]===1) last=x; if(x-last<=R) tmp[y*w+x]=1; } last=1e9; for(let x=w-1;x>=0;x--){ if(st[y*w+x]===1) last=x; if(last-x<=R) tmp[y*w+x]=1; } }
+    const R=Math.max(2,Math.round(Math.min(w,h)/45)),line=new Uint8Array(N);
+    { // only real pencil lines get thickened: tiny specks (camera grain, paper texture) would otherwise grow until they cover the paper
+      const seen=new Uint8Array(N),minLine=Math.max(10,R*3);
+      for(let s0=0;s0<N;s0++){ if(st[s0]!==1||seen[s0]) continue; const part=[s0]; seen[s0]=1;
+        for(let k=0;k<part.length;k++){ const i=part[k],x=i%w; for(const j of [x>0?i-1:-1,x<w-1?i+1:-1,i-w,i+w]) if(j>=0&&j<N&&st[j]===1&&!seen[j]){ seen[j]=1; part.push(j); } }
+        if(part.length>=minLine) for(const i of part) line[i]=1; } }
+    const thick=new Uint8Array(N),tmp=new Uint8Array(N);
+    for(let y=0;y<h;y++){ let last=-1e9; for(let x=0;x<w;x++){ if(line[y*w+x]) last=x; if(x-last<=R) tmp[y*w+x]=1; } last=1e9; for(let x=w-1;x>=0;x--){ if(line[y*w+x]) last=x; if(last-x<=R) tmp[y*w+x]=1; } }
     for(let x=0;x<w;x++){ let last=-1e9; for(let y=0;y<h;y++){ if(tmp[y*w+x]) last=y; if(y-last<=R) thick[y*w+x]=1; } last=1e9; for(let y=h-1;y>=0;y--){ if(tmp[y*w+x]) last=y; if(last-y<=R) thick[y*w+x]=1; } }
     let stack=[]; const seed=i=>{ if(!thick[i]&&st[i]===0){ st[i]=2; stack.push(i); } };
     for(let x=0;x<w;x++){ seed(x); seed((h-1)*w+x); } for(let y=0;y<h;y++){ seed(y*w); seed(y*w+w-1); }
@@ -47,9 +68,8 @@ const Cut = (() => {
       if(i>=w&&!thick[i-w]&&st[i-w]===0){st[i-w]=2;stack.push(i-w);} if(i<N-w&&!thick[i+w]&&st[i+w]===0){st[i+w]=2;stack.push(i+w);} }
     // creep back from the paper through the thickened band, R steps at most, never crossing pencil
     let front=[]; for(let i=0;i<N;i++) if(st[i]===2) front.push(i);
-    for(let r=0;r<R&&front.length;r++){ const nx=[]; for(const i of front){ const x=i%w;
-        if(x>0&&st[i-1]===0){st[i-1]=2;nx.push(i-1);} if(x<w-1&&st[i+1]===0){st[i+1]=2;nx.push(i+1);}
-        if(i>=w&&st[i-w]===0){st[i-w]=2;nx.push(i-w);} if(i<N-w&&st[i+w]===0){st[i+w]=2;nx.push(i+w);} }
+    for(let r=0;r<R+1&&front.length;r++){ const nx=[]; for(const i of front){ const x=i%w; // 8 ways, to match the square thickening (no pale rim left by the line)
+        for(let dy=-w;dy<=w;dy+=w)for(let dx=-1;dx<=1;dx++){ if((dx<0&&x===0)||(dx>0&&x===w-1)) continue; const j=i+dy+dx; if(j>=0&&j<N&&st[j]===0){ st[j]=2; nx.push(j); } } }
       front=nx; }
     // Only fill in what the sealing saved if it's a real body (wider than the sealing itself), not a narrow slot
     // like the space between two legs drawn close together.
@@ -114,7 +134,7 @@ const Cut = (() => {
     if(!src) return;
     fit();
     if(rebuild){ maskCv.width=W; maskCv.height=H; const m=maskCv.getContext('2d'), d=m.createImageData(W,H);
-    for(let i=0,q=0;i<W*H;i++,q+=4) if(kept(i)){ d.data[q]=pix[q]*whiteGain;d.data[q+1]=pix[q+1]*whiteGain;d.data[q+2]=pix[q+2]*whiteGain;d.data[q+3]=255; }
+    for(let i=0,q=0;i<W*H;i++,q+=4) if(kept(i)){ d.data[q]=pix[q]*wg(0);d.data[q+1]=pix[q+1]*wg(1);d.data[q+2]=pix[q+2]*wg(2);d.data[q+3]=255; }
     m.putImageData(d,0,0); }
     cx.setTransform(1,0,0,1,0,0); cx.clearRect(0,0,cv.width,cv.height);
     if(mode==='backdrop') cx.drawImage(src,0,0,cv.width,cv.height); // a backdrop is the whole photo: nothing is cut away, so no see-through checks
@@ -186,12 +206,12 @@ const Cut = (() => {
   /* Bulk path for template sheets: no editor, default settings. */
   async function autoCut(canvas,rect,outer){
     const w=canvas.width,h=canvas.height,p=canvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data,saved=whiteGain,R=rect||[0,0,w,h],area=(R[2]-R[0])*(R[3]-R[1]),F=k=>rect?inRect(k,w,h,rect):k; let keep=F(autoMask(p,w,h,190,true)),cnt=0; for(let i=0;i<keep.length;i++) cnt+=keep[i]; let faint=false; if(cnt<area*.01){ keep=F(autoMask(p,w,h,262,true)); faint=true; } const g=whiteGain; whiteGain=saved;
-    const ink=v=>faint?Math.max(0,255-(255-v*g)*2.4):v*g; // light pencil: darken the lines so they show up on the stage
+    const gk=k=>Array.isArray(g)?g[k]:g,ink=(v,k)=>faint?Math.max(0,255-(255-v*gk(k))*2.4):v*gk(k); // light pencil: darken the lines so they show up on the stage
     let x0=w,y0=h,x1=-1,y1=-1,n=0; for(let y=0;y<h;y++)for(let x=0;x<w;x++) if(keep[y*w+x]){ n++; if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y; }
     if(n<area*.002) return null;
     const O=outer||R,outside=!!rect&&(x0<O[0]||y0<O[1]||x1>=O[2]||y1>=O[3]);
     const cw=x1-x0+1,ch=y1-y0+1,c=document.createElement('canvas'); c.width=cw;c.height=ch; const x=c.getContext('2d'),d=x.createImageData(cw,ch);
-    for(let yy=0;yy<ch;yy++)for(let xx=0;xx<cw;xx++){ const i=(yy+y0)*w+xx+x0; if(!keep[i]) continue; const q=i*4,o=(yy*cw+xx)*4; let s=0,t=0; for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){ const X=xx+x0+dx,Y=yy+y0+dy; if(X>=0&&Y>=0&&X<w&&Y<h){ s+=keep[Y*w+X]; t++; } } d.data[o]=ink(p[q]);d.data[o+1]=ink(p[q+1]);d.data[o+2]=ink(p[q+2]);d.data[o+3]=Math.round(255*Math.min(1,s/t*1.25)); }
+    for(let yy=0;yy<ch;yy++)for(let xx=0;xx<cw;xx++){ const i=(yy+y0)*w+xx+x0; if(!keep[i]) continue; const q=i*4,o=(yy*cw+xx)*4; let s=0,t=0; for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){ const X=xx+x0+dx,Y=yy+y0+dy; if(X>=0&&Y>=0&&X<w&&Y<h){ s+=keep[Y*w+X]; t++; } } d.data[o]=ink(p[q],0);d.data[o+1]=ink(p[q+1],1);d.data[o+2]=ink(p[q+2],2);d.data[o+3]=Math.round(255*Math.min(1,s/t*1.25)); }
     x.putImageData(d,0,0); const blob=await new Promise(r=>c.toBlob(r,'image/png')); return {blob,w:cw,h:ch,outside,box:[x0,y0,cw,ch],gain:g};
   }
   let fixDone=null;
@@ -205,7 +225,7 @@ const Cut = (() => {
     for(let y=0;y<ch;y++)for(let x=0;x<cw;x++){ const i=(y+y0)*W+x+x0,q=i*4,o=(y*cw+x)*4; if(!k[i]){ // transparent, but keep edge colour to avoid dark halos when scaled
           continue; }
       let s=0,n=0; for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){ const xx=x+x0+dx,yy=y+y0+dy; if(xx>=0&&yy>=0&&xx<W&&yy<H){ s+=k[yy*W+xx]; n++; } }
-      d.data[o]=pix[q]*whiteGain;d.data[o+1]=pix[q+1]*whiteGain;d.data[o+2]=pix[q+2]*whiteGain;d.data[o+3]=Math.round(255*Math.min(1,(s/n)*1.25)*(hasAlpha?pix[q+3]/255:1)); }
+      d.data[o]=pix[q]*wg(0);d.data[o+1]=pix[q+1]*wg(1);d.data[o+2]=pix[q+2]*wg(2);d.data[o+3]=Math.round(255*Math.min(1,(s/n)*1.25)*(hasAlpha?pix[q+3]/255:1)); }
     g.putImageData(d,0,0);
     const z=Math.min(1,OUT_EDGE/Math.max(cw,ch)); let out=c;
     if(z<1){ out=document.createElement('canvas'); out.width=Math.round(cw*z); out.height=Math.round(ch*z); const o=out.getContext('2d'); o.imageSmoothingQuality='high'; o.drawImage(c,0,0,out.width,out.height); }
