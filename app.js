@@ -198,7 +198,7 @@ function paperEdge(im){ let E=edges.get(im); if(E) return E; const w=im.naturalW
   cc.drawImage(out,0,0); cc.drawImage(im,pad,pad,w,h); E={c,pad}; edges.set(im,E); return E; }
 /* Drop shadow: a soft shadow just behind each cutout, as if the puppet is held a little in front of the backdrop.
    The blurred shape is made once per picture; it always falls down and to the right on the stage, whichever way the cutout is turned. */
-const shadowsOn=()=>project.shadows!==false;
+const shadowsOn=()=>true; // always on (older projects may still say shadows:false)
 const shades=new WeakMap();
 function shadowOf(im){ let S=shades.get(im); if(S) return S; const w=im.naturalWidth||im.width,h=im.naturalHeight||im.height; if(!w||!h||im.complete===false) return null;
   const b=clamp(Math.max(w,h)*.018,3,22),pad=Math.ceil(b*2.5),c=document.createElement('canvas'); c.width=w+2*pad; c.height=h+2*pad; const g=c.getContext('2d'),far=c.width+w+50;
@@ -804,7 +804,7 @@ async function newScene(){ if(mode!=='setup') return;
 function addScene(){ if(mode!=='setup') return; checkpoint(); const n=blankScene(project.scenes.length+1); if(cur().shadow) n.shadow=true; project.scenes.push(n); curId=n.id; selId=null; refreshAll(); showCurrentScene(); dirty(); }
 function updateItemBar(){ const it=sel(); $('itemBar').hidden=!it||mode!=='setup'; if(it){ $('itEdge').classList.toggle('on',!!it.edge); $('itEdge').setAttribute('aria-pressed',!!it.edge); { const L=$('itLight'); L.classList.toggle('on',!!it.light); L.setAttribute('aria-pressed',!!it.light); } { const f=$('itFixed'); f.classList.toggle('on',!!it.fixed); f.setAttribute('aria-pressed',!!it.fixed); const l=$('itLink'),m=it.link&&cur().items.find(i=>i.id===it.link); l.classList.toggle('on',!!m); l.innerHTML=m?'🔗<span class="lab2"> Unstick</span>':'🔗<span class="lab2"> Stick to…</span>'; l.setAttribute('aria-label',m?'Stuck to '+nameOf(m)+'. Press to unstick':'Stick to another cutout'); l.title=m?'Stuck to '+nameOf(m)+'. Press to unstick.':'Make this follow another cutout'; } document.querySelectorAll('[data-anim]').forEach(b=>{ const on=it.anim===b.dataset.anim; b.classList.toggle('on',on); b.setAttribute('aria-pressed',on); }); const l=$('itLoop'),has=!!it.loop; $('itLoopRedo').hidden=!has; l.innerHTML=has?(it.loop.on?'🔁<span class="lab2"> Move: on</span>':'🔁<span class="lab2"> Move: off</span>'):'🔁<span class="lab2"> Teach a move</span>'; l.classList.toggle('on',has&&it.loop.on); l.setAttribute('aria-label',has?(it.loop.on?'Looping move is on':'Looping move is off'):'Teach a looping move'); } }
 function refreshTransport(){ const s=cur(),any=project.scenes.some(x=>x.take); $('playBtn').hidden=false; $('recBtn').lastChild.textContent=s.take?' Redo':' Record'; }
-function refreshAll(){ $('projName').value=project.name; $('shadowToggle').checked=shadowsOn(); { const b=$('shadowScene'),on=!!cur().shadow; b.innerHTML=on?'🖐<span class="lab2"> Stick puppets</span>':'🎭<span class="lab2"> Shadow puppets</span>'; b.title=on?'Switch this scene back to colour stick puppets':'Turn this scene into a shadow puppet show'; b.setAttribute('aria-label',on?'Switch this scene to stick puppets':'Switch this scene to shadow puppets'); } if($('todSlider').paint) paintSliders(); renderCast(); renderBack(); renderSoundTab(); renderScenes(); updateItemBar(); refreshTransport(); refreshHint(); undoBtns(); }
+function refreshAll(){ $('projName').value=project.name; { const b=$('shadowScene'),on=!!cur().shadow; b.innerHTML=on?'🖐<span class="lab2"> Stick puppets</span>':'🎭<span class="lab2"> Shadow puppets</span>'; b.title=on?'Switch this scene back to colour stick puppets':'Turn this scene into a shadow puppet show'; b.setAttribute('aria-label',on?'Switch this scene to stick puppets':'Switch this scene to shadow puppets'); } if($('todSlider').paint) paintSliders(); renderCast(); renderBack(); renderSoundTab(); renderScenes(); updateItemBar(); refreshTransport(); refreshHint(); undoBtns(); }
 
 /* ---------- project files ---------- */
 const extOf=b=>({'image/png':'png','image/jpeg':'jpg','audio/wav':'wav','audio/mpeg':'mp3','audio/mp4':'m4a','audio/ogg':'ogg'}[b.type]||'bin');
@@ -1010,7 +1010,6 @@ async function importSheets(sheets){ checkpoint();
 
 /* ---------- wiring ---------- */
 function wire(){
-  $('shadowToggle').onchange=e=>{ checkpoint(); if(e.target.checked) delete project.shadows; else project.shadows=false; dirty(); };
   trimWire();
   if(/[?&]debug\b/.test(location.search)) window.__ca={get project(){ return project; },get selId(){ return selId; },get grabs(){ return [...grabs.values()]; },cur,wobbleSim,W,H,MX,MY,VW,VH}; // for automated tests only
   // A long press on a touch screen counts as a right-click, and the browser's menu ("Save image as…") would cover the stage.
@@ -1055,8 +1054,7 @@ function wire(){
   $('menuBtn').addEventListener('click',fillOut);
   const setLib=v=>{ $('sfxLibWrap').hidden=!v; $('libToggle').checked=v; try{ localStorage.setItem('ca-sfxlib',v?'1':''); }catch(_){} if(!v) stopLibPreview(); };
   try{ setLib(localStorage.getItem('ca-sfxlib')==='1'); }catch(_){ setLib(false); } $('libToggle').onchange=e=>setLib(e.target.checked);
-  const setBig=v=>{ document.documentElement.classList.toggle('bigUI',v); $('bigUI').checked=v; try{ localStorage.setItem('ca-big',v?'1':''); }catch(_){} resize(); };
-  try{ setBig(localStorage.getItem('ca-big')==='1'); }catch(_){} $('bigUI').onchange=e=>setBig(e.target.checked);
+  $('audioBtn').onclick=()=>$('audioDlg').showModal(); $('audioClose').onclick=()=>$('audioDlg').close();
   const fs=document.documentElement; if(!fs.requestFullscreen) $('fsBtn').hidden=true; $('fsBtn').onclick=()=>{ $('menuDlg').close(); document.fullscreenElement?document.exitFullscreen():fs.requestFullscreen().catch(()=>{}); };
   $('addDrawing').onclick=()=>Cut.open('cutout'); $('addBackdrop').onclick=()=>Cut.open('backdrop'); $('addWords').onclick=addWords;
   $('backColor').oninput=e=>{ cur().backdrop={type:'color',color:e.target.value}; renderBack(); dirty(); }; $('backColor').onchange=()=>{};

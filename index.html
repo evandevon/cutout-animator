@@ -127,6 +127,7 @@
         <span id="micMsg" hidden></span>
         <span class="meter" id="micMeter" role="img" aria-label="Microphone volume" hidden><span class="micBar"></span></span>
         <select id="micSel" aria-label="Choose microphone" hidden></select>
+        <button id="audioBtn" class="small" title="Audio settings" aria-label="Audio settings">⚙️</button>
       </div>
     </div>
     <div id="recBar" hidden>
@@ -278,19 +279,26 @@
     <a class="btn" href="templates/story-example-fantasy-A4.pdf" download>🐉 Ember Loses Her Fire (fantasy)</a>
     <a class="btn" href="templates/story-example-underwater-A4.pdf" download>🐢 Shelly and the Old Net (underwater)</a>
     <h3>Settings</h3>
-    <label class="check"><input type="checkbox" id="libToggle"> 🔊 Show the sound effect library</label>
-    <label class="check"><input type="checkbox" id="shadowToggle" checked> 🌑 Soft shadows behind cutouts (this project)</label>
-    <label class="check"><input type="checkbox" id="bigUI"> 🔍 Big buttons, for the class board</label>
     <button id="fsBtn">⛶ Full screen</button>
+  </div>
+  <div class="dlgBtns"><button id="menuClose" class="primary">Close</button></div>
+</dialog>
+
+<dialog id="audioDlg">
+  <h2>Audio settings</h2>
+  <div class="menuBtns">
     <h3>Sound check</h3>
     <button id="testSound">🔊 Play a test sound</button>
     <label class="stack" id="outWrap" hidden>Play sound through <select id="outSel"></select></label>
+    <h3>Microphone</h3>
     <label class="check"><input type="checkbox" id="micIdle" checked> Show the microphone level all the time</label>
     <label class="check"><input type="checkbox" id="gateToggle" checked> Quieten hiss between words in voice recordings</label>
     <label class="check"><input type="checkbox" id="aecToggle"> Microphone clean-up (echo cancelling and auto volume)</label>
+    <h3>Sound effects</h3>
+    <label class="check"><input type="checkbox" id="libToggle"> 🔊 Show the sound effect library</label>
     <p class="hint">Sounds cutting out or silent? On Windows, an open microphone can make the computer act like it's on a phone call and mute other sounds. Fix it once in Windows: Sound settings › More sound settings › Communications › "Do nothing". The level meter pauses by itself while you play a sound. If sounds still cut out, untick "Show the microphone level all the time". Leave clean-up off unless recordings have the music in them twice.</p>
   </div>
-  <div class="dlgBtns"><button id="menuClose" class="primary">Close</button></div>
+  <div class="dlgBtns"><button id="audioClose" class="primary">Close</button></div>
 </dialog>
 
 <dialog id="helpDlg">
@@ -302,7 +310,7 @@
     <li><b>Set the scene.</b> Choose a backdrop, background sound and music, then place your cutouts. Tap a cutout and pick an animation at the top of the stage: sway, hop, float or spin. Tap it again to stop. Park cutouts in the dark "off stage" areas at the sides so they can walk on later. Those areas aren't in the video.</li>
     <li><b>Press Record.</b> Tell the story and drag your cutouts at the same time. Several people can drag different cutouts on a touch screen. To stop before it starts, tap the countdown or press Cancel.</li>
     <li><b>Teach a move.</b> Tap a cutout, press Teach a move, then drag it and let go. It repeats that move for the whole recording. If you grab it, it follows you, then glides back to where you grabbed it and carries on.</li>
-    <li><b>Sound effects.</b> In the Sounds tab, record your own sounds first. Tick the ones you want on each scene and they become big buttons under the stage. Tap them while recording, or press their number keys, so one person can do sounds while another moves the cutouts. Teachers can turn on a ready-made sound library in the ☰ menu.</li>
+    <li><b>Sound effects.</b> In the Sounds tab, record your own sounds first. Tick the ones you want on each scene and they become big buttons under the stage. Tap them while recording, or press their number keys, so one person can do sounds while another moves the cutouts. Teachers can turn on a ready-made sound library with ⚙️ Audio settings, next to the microphone.</li>
     <li><b>More scenes.</b> ＋ New scene makes a scene from filled-in templates, or a blank one with the backdrop library open. Hold a scene until it lifts, then drag it: a line shows where it will go. Hold a scene and let go (or right-click it) for its menu: <b>⧉ Copy</b> puts a copy straight after it, <b>🗑 Delete</b> removes it.</li>
     <li><b>▶ Preview</b> shows the scene with its sounds; tap another scene along the bottom to preview that one, or ▶▶ Play all to watch the whole story. What you recorded plays once, and animations, taught moves, background sound and music keep going until you press Stop. The timeline underneath shows the recording: tap it to jump, and drag the yellow ends to cut a slow start or a messy ending off the video. Beside the stage are upright volume sliders for the sounds in this scene (🎤 Voice, 🌧️ Background, 🎵 Music, 🔊 Effects): move them while it plays until it sounds right. Each scene keeps its own levels, and the video uses them. Space pauses. When it says "🎬 Video ends here", the rest is not in the video. <b>▶▶ Play all</b> plays the story the way the video will.</li>
     <li><b>Redo.</b> On a scene that already has a recording, Record becomes Redo. It asks whether to <b>Add to it</b> (the scene plays back so you can move another cutout or add more voice; this is how to move several cutouts with a mouse) or <b>Replace it</b>.</li>
@@ -320,7 +328,7 @@
   <h3>Shadow puppets</h3>
   <p>🎭 <b>Shadow puppets</b>, next to Preview, turns this scene into a lamp-lit paper screen. The cutouts become shadows, whatever colours they were drawn in, and the backdrop becomes faint scenery. To show details like eyes, cut holes in the cutout with Erase (✏️ on the cutout). New scenes follow the scene you're on. When a scene is shadow puppets, the button says 🖐 <b>Stick puppets</b>: tap it to switch back to colour.</p>
   <h3>Shadows and wobble</h3>
-  <p>Cutouts have a soft shadow behind them, as if they're held just in front of the backdrop. Turn it off for a project in the ☰ menu. When a cutout starts, stops or changes direction quickly, it tips and squashes a little and then settles, like a paper puppet on a stick. Slow, gentle moves don't wobble.</p>
+  <p>Cutouts have a soft shadow behind them, as if they're held just in front of the backdrop. When a cutout starts, stops or changes direction quickly, it tips and squashes a little and then settles, like a paper puppet on a stick. Slow, gentle moves don't wobble.</p>
   <h3>Pinned cutouts</h3>
   <p>Tap a cutout and press <b>📌 Pinned</b> for things that are part of the place, like trees and houses. A pinned cutout stays put while recording, and taps go straight through it to the cutouts behind. You can still move it while setting up. Library buildings, trees and rocks start pinned. Tap 📌 again to unpin.</p>
   <h3>Sticking cutouts together</h3>

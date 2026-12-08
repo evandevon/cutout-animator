@@ -3,7 +3,7 @@
   font-family:"Nunito",ui-rounded,"Trebuchet MS","Segoe UI",system-ui,sans-serif}
 /* Everything is sized in rem, so controls grow on classroom panels and stay finger-sized on phones. */
 html{font-size:clamp(15px,.8vw + 5.5px,32px)}
-html.bigUI{font-size:clamp(20px,1.15vw + 7px,44px)}
+
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0;background:var(--paper);color:var(--ink);overscroll-behavior:none;overflow:hidden;touch-action:pan-x pan-y} /* fingers can scroll lists but never zoom the page */
