@@ -32,7 +32,12 @@ const StageFX=(()=>{
   // The backdrop as faint scenery painted on the screen: darker parts of the drawing become darker shadow.
   const sceneryCache=new Map();
   function scenery(key,W,H,draw){ let c=sceneryCache.get(key); if(c) return c; const w=Math.round(W/2),h=Math.round(H/2); c=mk(w,h); const g=c.getContext('2d',{willReadFrequently:true}); g.scale(.5,.5); const ready=draw(g)!==false;
-    const d=g.getImageData(0,0,w,h),D=d.data; for(let i=0;i<D.length;i+=4){ const L=(.3*D[i]+.59*D[i+1]+.11*D[i+2])/255; D[i+3]=Math.round(255*Math.max(0,Math.min(1,(.92-L)*1.25))*.5*(D[i+3]/255)); D[i]=33; D[i+1]=23; D[i+2]=15; }
+    // Each backdrop is measured on its own: its paper (or lightest sky) goes clear and its darkest marks reach full strength,
+    // so a light pencil or felt-pen drawing shows as clearly as a bold one.
+    const d=g.getImageData(0,0,w,h),D=d.data,Ls=new Float32Array(D.length/4),hist=new Uint32Array(256);
+    for(let i=0,j=0;i<D.length;i+=4,j++){ const L=.3*D[i]+.59*D[i+1]+.11*D[i+2]; Ls[j]=L; hist[Math.min(255,L|0)]++; }
+    const pct=p=>{ let n=0; const t=Ls.length*p; for(let v=0;v<256;v++){ n+=hist[v]; if(n>=t) return v; } return 255; },hi=Math.min(250,pct(.9))-6,lo=Math.min(hi-54,pct(.03));
+    for(let i=0,j=0;i<D.length;i+=4,j++){ const x=Math.max(0,Math.min(1,(hi-Ls[j])/(hi-lo))); D[i+3]=Math.round(255*Math.pow(x,.75)*.62*(D[i+3]/255)); D[i]=33; D[i+1]=23; D[i+2]=15; }
     g.putImageData(d,0,0); if(ready){ if(sceneryCache.size>30) sceneryCache.clear(); sceneryCache.set(key,c); } return c; }
   const screenCache=new Map();
   function screen(c,W,H,t,key,drawBack){ let S=screenCache.get(key);
