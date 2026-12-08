@@ -33,11 +33,34 @@ const Cut = (() => {
         if(n>=4-2*cw[i]) addl.push(i); }
       if(!addl.length) break; for(const i of addl) st[i]=1;
     }
-    const stack=[], seed=i=>{ if(st[i]===0){ st[i]=2; stack.push(i); } };
+    // Work in from the outside edge until we hit the drawing's outline: everything reached is paper, everything sealed in is the character.
+    // Children's outlines often have small gaps (a pencil skip, a line that doesn't quite meet), and a gap would let the paper
+    // flood inside and leave a white ghost see-through. So the flood first runs against outlines thickened by R, which seals
+    // gaps up to about 2R wide, then creeps back up to R towards the real line so the edge still sits on the pencil.
+    const R=Math.max(2,Math.round(Math.min(w,h)/45)),thick=new Uint8Array(N),tmp=new Uint8Array(N);
+    for(let y=0;y<h;y++){ let last=-1e9; for(let x=0;x<w;x++){ if(st[y*w+x]===1) last=x; if(x-last<=R) tmp[y*w+x]=1; } last=1e9; for(let x=w-1;x>=0;x--){ if(st[y*w+x]===1) last=x; if(last-x<=R) tmp[y*w+x]=1; } }
+    for(let x=0;x<w;x++){ let last=-1e9; for(let y=0;y<h;y++){ if(tmp[y*w+x]) last=y; if(y-last<=R) thick[y*w+x]=1; } last=1e9; for(let y=h-1;y>=0;y--){ if(tmp[y*w+x]) last=y; if(last-y<=R) thick[y*w+x]=1; } }
+    let stack=[]; const seed=i=>{ if(!thick[i]&&st[i]===0){ st[i]=2; stack.push(i); } };
     for(let x=0;x<w;x++){ seed(x); seed((h-1)*w+x); } for(let y=0;y<h;y++){ seed(y*w); seed(y*w+w-1); }
     while(stack.length){ const i=stack.pop(),x=i%w;
-      if(x>0&&st[i-1]===0){st[i-1]=2;stack.push(i-1);} if(x<w-1&&st[i+1]===0){st[i+1]=2;stack.push(i+1);}
-      if(i>=w&&st[i-w]===0){st[i-w]=2;stack.push(i-w);} if(i<N-w&&st[i+w]===0){st[i+w]=2;stack.push(i+w);} }
+      if(x>0&&!thick[i-1]&&st[i-1]===0){st[i-1]=2;stack.push(i-1);} if(x<w-1&&!thick[i+1]&&st[i+1]===0){st[i+1]=2;stack.push(i+1);}
+      if(i>=w&&!thick[i-w]&&st[i-w]===0){st[i-w]=2;stack.push(i-w);} if(i<N-w&&!thick[i+w]&&st[i+w]===0){st[i+w]=2;stack.push(i+w);} }
+    // creep back from the paper through the thickened band, R steps at most, never crossing pencil
+    let front=[]; for(let i=0;i<N;i++) if(st[i]===2) front.push(i);
+    for(let r=0;r<R&&front.length;r++){ const nx=[]; for(const i of front){ const x=i%w;
+        if(x>0&&st[i-1]===0){st[i-1]=2;nx.push(i-1);} if(x<w-1&&st[i+1]===0){st[i+1]=2;nx.push(i+1);}
+        if(i>=w&&st[i-w]===0){st[i-w]=2;nx.push(i-w);} if(i<N-w&&st[i+w]===0){st[i+w]=2;nx.push(i+w);} }
+      front=nx; }
+    // Only fill in what the sealing saved if it's a real body (wider than the sealing itself), not a narrow slot
+    // like the space between two legs drawn close together.
+    const open=new Uint8Array(N); stack=[]; const os=i=>{ if(st[i]!==1&&!open[i]){ open[i]=1; stack.push(i); } };
+    for(let x=0;x<w;x++){ os(x); os((h-1)*w+x); } for(let y=0;y<h;y++){ os(y*w); os(y*w+w-1); }
+    while(stack.length){ const i=stack.pop(),x=i%w; if(x>0) os(i-1); if(x<w-1) os(i+1); if(i>=w) os(i-w); if(i<N-w) os(i+w); }
+    const seen=new Uint8Array(N);
+    for(let s0=0;s0<N;s0++){ if(st[s0]!==0||!open[s0]||seen[s0]) continue; const part=[s0]; seen[s0]=1; let x0=w,x1=0,y0=h,y1=0;
+      for(let k=0;k<part.length;k++){ const i=part[k],x=i%w,y=(i/w)|0; if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y;
+        for(const j of [x>0?i-1:-1,x<w-1?i+1:-1,i-w,i+w]) if(j>=0&&j<N&&st[j]===0&&open[j]&&!seen[j]){ seen[j]=1; part.push(j); } }
+      if(Math.min(x1-x0,y1-y0)<3*R) for(const i of part) st[i]=2; }
     // st===0 now means enclosed by the drawing, such as an uncoloured face inside its outline.
     let keep=new Uint8Array(N); for(let i=0;i<N;i++) keep[i]=st[i]===1||(keepHoles&&st[i]===0)?1:0;
     const morph=(s,er)=>{ const o=new Uint8Array(N); for(let y=0;y<h;y++)for(let x=0;x<w;x++){ const i=y*w+x; let on=0;
