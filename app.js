@@ -49,6 +49,15 @@ const DB=()=>new Promise((res,rej)=>{ const r=indexedDB.open('cutout-animator',1
 async function autosave(){ if(mode!=='setup') return dirty(); try{ const d=await DB(); await new Promise((res,rej)=>{ const t=d.transaction('kv','readwrite'); t.objectStore('kv').put({...project,assets:cleanAssets(project.assets),savedAt:Date.now(),curId},'auto'); t.oncomplete=res; t.onerror=()=>rej(t.error); }); d.close(); }catch(e){ console.warn('autosave',e); } }
 /* Assets carry page-only extras (like __u, a blob: link that dies on reload); keep those out of saves. */
 const cleanAssets=A=>Object.fromEntries(Object.entries(A).map(([k,a])=>[k,Object.fromEntries(Object.entries(a).filter(([f])=>!f.startsWith('__')))]));
+/* Safari sometimes hands back pictures and sounds from its storage that can't be read yet, just after the page opens
+   (they work a moment later, or after a reload). So when carrying on, each one is read into memory straight away; any that
+   fail are tried again, and then read afresh from storage, before the project is used. Returns how many are still missing. */
+async function settleBlobs(p){ const bad=()=>Object.values(p.assets||{}).filter(a=>a.blob&&!a.__ok);
+  const readAll=async list=>{ for(const a of list){ for(let t=0;t<3&&!a.__ok;t++){ try{ const buf=await a.blob.arrayBuffer(); if(!buf.byteLength) throw 0; a.blob=new Blob([buf],{type:a.blob.type}); a.__ok=1; }catch(_){ await new Promise(r=>setTimeout(r,150*(t+1))); } } } };
+  await readAll(bad());
+  for(let round=0;round<2&&bad().length;round++){ await new Promise(r=>setTimeout(r,400)); const again=await loadAuto(); if(!again||!again.assets) break;
+    for(const a of bad()){ const b=again.assets[a.id]; if(b&&b.blob) a.blob=b.blob; } await readAll(bad()); }
+  const left=bad().length; for(const a of Object.values(p.assets||{})) delete a.__ok; return left; }
 async function loadAuto(){ try{ const d=await DB(); const v=await new Promise((res,rej)=>{ const q=d.transaction('kv').objectStore('kv').get('auto'); q.onsuccess=()=>res(q.result); q.onerror=()=>rej(q.error); }); d.close(); return v; }catch(_){ return null; } }
 
 /* ---------- assets ---------- */
@@ -1132,7 +1141,7 @@ function wire(){
   if(saved&&(saved.cast?.length||saved.pads?.length||saved.scenes?.some(s=>s.take||s.items?.length))){
     const when=saved.savedAt?new Date(saved.savedAt).toLocaleString():'earlier';
     const v=await ask('Carry on with “'+saved.name+'”?','Last worked on '+when+'. Starting new clears it from this device.',[['Start new',0],['Carry on',1,'primary']]);
-    if(v){ await adopt(saved); refreshAll(); } else autosave();
+    if(v){ toast('Opening your project…',60000); const missing=await settleBlobs(saved); await adopt(saved); refreshAll(); renderScenes(); $('toast').hidden=true; if(missing) toast(missing+(missing>1?' pictures or sounds':' picture or sound')+" couldn't be loaded. Reload the page to try again.",6000); } else autosave();
   }
 })();
 })();
