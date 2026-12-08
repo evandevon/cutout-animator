@@ -35,33 +35,60 @@ const Template=(()=>{
   const INSET=2, DETECT_EDGE=1000, WORK_EDGE=2200, PX_MM=6;
 
   /* ---- finding the page ---- */
+  /* Finding the four corner squares, in a scan or a camera picture (often a sheet lying on the floor):
+     - "dark" is judged against each spot's own surroundings, so dim light, shadows and a dark floor don't matter;
+     - a corner square must have bright paper all round it, which rules out spots on the floor, shoes and shadows;
+     - the four are chosen together: one hollow square (top left), similar sizes, the right shape for the page even when
+       tilted, and squares the right size for the sheet. The middle of each square is the average of all its pixels. */
   function detect(cv){
     const k=Math.min(1,DETECT_EDGE/Math.max(cv.width,cv.height)),w=Math.max(8,Math.round(cv.width*k)),h=Math.max(8,Math.round(cv.height*k));
     const c=document.createElement('canvas'); c.width=w;c.height=h; const g=c.getContext('2d',{willReadFrequently:true}); g.drawImage(cv,0,0,w,h);
-    const d=g.getImageData(0,0,w,h).data,N=w*h,gray=new Uint8Array(N),hist=new Uint32Array(256);
-    for(let i=0,q=0;i<N;i++,q+=4){ const v=(d[q]*3+d[q+1]*6+d[q+2])/10|0; gray[i]=v; hist[v]++; }
-    let acc=0,paper=255; for(let v=0;v<256;v++){ acc+=hist[v]; if(acc>N*.6){ paper=v; break; } }
-    const cut=Math.max(35,paper*.5),lab=new Int32Array(N),comps=[],long=Math.max(w,h),stack=[];
-    for(let s=0;s<N;s++){ if(gray[s]>=cut||lab[s]) continue; const id=comps.length+1; let x0=w,x1=0,y0=h,y1=0,n=0; stack.length=0; stack.push(s); lab[s]=id;
-      while(stack.length){ const i=stack.pop(),x=i%w,y=(i/w)|0; n++; if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
-        if(x>0&&gray[i-1]<cut&&!lab[i-1]){lab[i-1]=id;stack.push(i-1);} if(x<w-1&&gray[i+1]<cut&&!lab[i+1]){lab[i+1]=id;stack.push(i+1);}
-        if(y>0&&gray[i-w]<cut&&!lab[i-w]){lab[i-w]=id;stack.push(i-w);} if(y<h-1&&gray[i+w]<cut&&!lab[i+w]){lab[i+w]=id;stack.push(i+w);} }
-      comps.push({x0,x1,y0,y1,n}); }
-    const cand=comps.map(o=>{ const bw=o.x1-o.x0+1,bh=o.y1-o.y0+1; return {...o,bw,bh,cx:(o.x0+o.x1)/2,cy:(o.y0+o.y1)/2,fill:o.n/(bw*bh)}; })
-      .filter(o=>{ const a=o.bw/o.bh,m=Math.max(o.bw,o.bh); return a>.55&&a<1.8&&m>long*.009&&m<long*.07&&o.fill>.55; });
-    if(cand.length<4) return null;
-    const corners=[[0,0],[w,0],[w,h],[0,h]],picked=[];
-    for(const [X,Y] of corners){ let best=null,bd=1e12; for(const o of cand){ const D=Math.hypot(o.cx-X,o.cy-Y); if(D<bd&&!picked.includes(o)){ bd=D; best=o; } } if(!best) return null; picked.push(best); }
-    const sizes=picked.map(o=>Math.max(o.bw,o.bh)); if(Math.max(...sizes)>Math.min(...sizes)*2.2) return null; // must be alike: rules out stray drawing marks
-    // The top-left square has a white centre, which shows which way up the page is.
-    const hollow=picked.map(o=>{ const r=Math.max(1,o.bw*.12|0); let lit=0,t=0; for(let y=o.cy-r|0;y<=o.cy+r;y++)for(let x=o.cx-r|0;x<=o.cx+r;x++){ t++; if(gray[y*w+x]>=cut) lit++; } return lit/t; });
-    let start=0; hollow.forEach((v,i)=>{ if(v>hollow[start]) start=i; }); if(hollow[start]<.5) return null;
-    if(hollow.filter(v=>v>.5).length!==1) return null;
-    const pts=[0,1,2,3].map(i=>{ const o=picked[(start+i)%4]; return [o.cx/k,o.cy/k]; });
-    // Going clockwise round the page, the far side must be longer than the near side for a landscape sheet.
-    const len=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]),top=len(pts[0],pts[1]),side=len(pts[1],pts[2]); const r=top/side,want=(L.marks[1][0]-L.marks[0][0])/(L.marks[2][1]-L.marks[1][1]);
-    if(r<want*.6||r>want*1.6) return null;
-    return {pts,paper};
+    const d=g.getImageData(0,0,w,h).data,N=w*h,gray=new Uint8Array(N),long=Math.max(w,h);
+    for(let i=0,q=0;i<N;i++,q+=4) gray[i]=(d[q]*3+d[q+1]*6+d[q+2])/10|0;
+    const S=new Float64Array((w+1)*(h+1)); for(let y=0;y<h;y++){ let row=0; for(let x=0;x<w;x++){ row+=gray[y*w+x]; S[(y+1)*(w+1)+x+1]=S[y*(w+1)+x+1]+row; } } // summed table: quick local averages
+    const R=Math.max(6,Math.round(long/28)),mean=(x,y)=>{ const x0=Math.max(0,x-R),x1=Math.min(w,x+R+1),y0=Math.max(0,y-R),y1=Math.min(h,y+R+1); return (S[y1*(w+1)+x1]-S[y0*(w+1)+x1]-S[y1*(w+1)+x0]+S[y0*(w+1)+x0])/((x1-x0)*(y1-y0)); };
+    const dark=new Uint8Array(N); for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const i=y*w+x; dark[i]=gray[i]<Math.min(185,mean(x,y)*.72)?1:0; }
+    const lab=new Int32Array(N),stack=[],cand=[];
+    for(let s0=0;s0<N;s0++){ if(!dark[s0]||lab[s0]) continue; let x0=w,x1=0,y0=h,y1=0,n=0,sx=0,sy=0,sg=0; stack.length=0; stack.push(s0); lab[s0]=1;
+      while(stack.length){ const i=stack.pop(),x=i%w,y=(i/w)|0; n++; sx+=x; sy+=y; sg+=gray[i]; if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+        if(x>0&&dark[i-1]&&!lab[i-1]){lab[i-1]=1;stack.push(i-1);} if(x<w-1&&dark[i+1]&&!lab[i+1]){lab[i+1]=1;stack.push(i+1);}
+        if(y>0&&dark[i-w]&&!lab[i-w]){lab[i-w]=1;stack.push(i-w);} if(y<h-1&&dark[i+w]&&!lab[i+w]){lab[i+w]=1;stack.push(i+w);} }
+      const bw=x1-x0+1,bh=y1-y0+1,a=bw/bh,m=Math.max(bw,bh); if(a<.5||a>2||m<long*.008||m>long*.09||n/(bw*bh)<.4) continue; // a square turned 45° fills only half its box, and the hollow one less
+      const cx=sx/n,cy=sy/n,ink=sg/n,ring=[]; // paper all round: samples on a ring just outside the square
+      for(let t=0;t<32;t++){ const an=t/32*Math.PI*2,rr=.95*m; const px=Math.round(cx+Math.cos(an)*rr),py=Math.round(cy+Math.sin(an)*rr); if(px<0||py<0||px>=w||py>=h){ ring.length=0; break; } ring.push(gray[py*w+px]); }
+      if(ring.length<32) continue; ring.sort((p,q)=>p-q); const paper=ring[16],low=ring[8]; // median, and the 9th darkest (printing nearby may cross the ring)
+      if(paper-ink<55||low<ink+.4*(paper-ink)) continue;                                   // mostly bright all round
+      // how bright the middle is, from ink (0) to paper (1): the top-left square has a white middle, the others are solid
+      const r=Math.max(1,Math.round(Math.min(bw,bh)*.1)); let sum=0,tt=0; for(let y=Math.round(cy)-r;y<=Math.round(cy)+r;y++)for(let x=Math.round(cx)-r;x<=Math.round(cx)+r;x++){ tt++; sum+=gray[y*w+x]; }
+      cand.push({cx,cy,m,ink,paper,contrast:paper-ink,hollow:(sum/tt-ink)/(paper-ink)}); }
+    const anchors=cand.filter(o=>o.hollow>.3),solid=cand.filter(o=>o.hollow<.22).sort((p,q)=>q.contrast-p.contrast).slice(0,40);
+    if(!anchors.length||solid.length<3) return null;
+    const want=(L.marks[1][0]-L.marks[0][0])/(L.marks[2][1]-L.marks[1][1]),markRatio=10/(L.marks[1][0]-L.marks[0][0]),len=(p,q)=>Math.hypot(p.cx-q.cx,p.cy-q.cy);
+    const quads=[];
+    for(const A of anchors){ const near=solid.filter(o=>o.m>A.m*.55&&o.m<A.m*1.8); const n=near.length;
+      for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)for(let l=j+1;l<n;l++){ const four=[A,near[i],near[j],near[l]],mx=(four[0].cx+four[1].cx+four[2].cx+four[3].cx)/4,my=(four[0].cy+four[1].cy+four[2].cy+four[3].cy)/4;
+        const ang=o=>Math.atan2(o.cy-my,o.cx-mx),q=[...four].sort((p,r)=>ang(p)-ang(r)),s0=q.indexOf(A),P=[0,1,2,3].map(t=>q[(s0+t)%4]); // clockwise on screen, from the hollow one
+        let convex=true; for(let t=0;t<4;t++){ const a=P[t],b=P[(t+1)%4],c2=P[(t+2)%4]; if((b.cx-a.cx)*(c2.cy-b.cy)-(b.cy-a.cy)*(c2.cx-b.cx)<=0){ convex=false; break; } } if(!convex) continue;
+        const top=len(P[0],P[1]),rgt=len(P[1],P[2]),bot=len(P[2],P[3]),lft=len(P[3],P[0]);
+        if(top/bot<.55||top/bot>1.8||lft/rgt<.55||lft/rgt>1.8) continue;                      // a tilted page, not a jumble
+        const ar=(top+bot)/(lft+rgt); if(ar<want*.62||ar>want*1.6) continue;                // landscape, roughly A4 shaped
+        const ms=P.map(o=>o.m),mm=(ms[0]+ms[1]+ms[2]+ms[3])/4,rel=mm/((top+bot)/2); if(rel<markRatio*.5||rel>markRatio*1.9) continue; // squares the right size for the sheet
+        const spread=Math.max(...ms)/Math.min(...ms); if(spread>2) continue;
+        const score=P.reduce((t,o)=>t+o.contrast,0)/4-60*Math.abs(Math.log(ar/want))-40*Math.log(spread)-40*Math.abs(Math.log(rel/markRatio));
+        quads.push({P,score:score+40*Math.min(1,P[0].hollow)}); } }
+    // The strongest check: every sheet has a blank strip of paper between its edge and the corner squares, all the way round.
+    // Through the right four squares that strip is smooth, even paper; a wrong pick puts it over the floor or the drawing.
+    const blank=P=>{ const Hm=homography(L.marks,P.map(o=>[o.cx,o.cy])); if(!Hm) return 0; const pa=P.map(o=>o.paper).sort((p,q)=>p-q)[1]; let bad=0,n=0,out=0; const lines=[[[24,5],[273,5]],[[24,205],[273,205]],[[5,24],[5,186]],[[292,24],[292,186]]];
+      for(const [[ax,ay],[bx,by]] of lines){ const vs=[]; for(let t=0;t<=24;t++){ const X=ax+(bx-ax)*t/24,Y=ay+(by-ay)*t/24,dd=Hm[6]*X+Hm[7]*Y+1,u=Math.round((Hm[0]*X+Hm[1]*Y+Hm[2])/dd),v=Math.round((Hm[3]*X+Hm[4]*Y+Hm[5])/dd);
+          if(u<1||v<1||u>=w-1||v>=h-1){ out++; continue; } vs.push((gray[v*w+u]+gray[v*w+u-1]+gray[v*w+u+1]+gray[(v-1)*w+u]+gray[(v+1)*w+u])/5); }
+        if(vs.length<6) continue; const m2=vs.length,xm=(m2-1)/2; let sxy=0,sxx=0,ym=vs.reduce((p,q)=>p+q,0)/m2; if(ym<pa*.82){ n+=m2; bad+=m2; continue; } vs.forEach((y,i)=>{ sxy+=(i-xm)*(y-ym); sxx+=(i-xm)*(i-xm); }); const sl=sxy/sxx; // allow light changing along the edge
+        vs.forEach((y,i)=>{ n++; if(Math.abs(y-(ym+sl*(i-xm)))>Math.max(10,ym*.1)) bad++; }); }
+      return n<40?0:1-bad/n; };
+    quads.sort((p,q)=>q.score-p.score); let best=null,bb=-1e9;
+    for(const q of quads.slice(0,16)){ const bl=blank(q.P); if(bl<.85) continue; const sc=q.score+300*bl; if(sc>bb){ bb=sc; best=q.P; } }
+    if(!best) return null;
+    const ps=best.map(o=>o.paper).sort((p,q)=>p-q),paper=Math.round((ps[1]+ps[2])/2);
+    return {pts:best.map(o=>[o.cx/k,o.cy/k]),paper};
   }
   function homography(from,to){ // maps template millimetres to image pixels
     const A=[]; for(let i=0;i<4;i++){ const [x,y]=from[i],[u,v]=to[i]; A.push([x,y,1,0,0,0,-u*x,-u*y,u]); A.push([0,0,0,x,y,1,-v*x,-v*y,v]); }
@@ -179,8 +206,14 @@ const Template=(()=>{
   function grab(){ const v=$('tplVideo'); if(!v.videoWidth) return null; return toWork(v,v.videoWidth,v.videoHeight); }
   async function startCam(){ if(stream){ stopCam(); return; } $('tplCam').hidden=false; const st=$('tplCamMsg'); st.textContent='Starting camera…';
     try{ const c={width:{ideal:2560},height:{ideal:1440}}; if(devs[devI]) c.deviceId={exact:devs[devI].deviceId}; else c.facingMode={ideal:'environment'}; stream=await navigator.mediaDevices.getUserMedia({video:c,audio:false}); const v=$('tplVideo'); v.srcObject=stream; await v.play().catch(()=>{}); devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'); $('tplCamNext').hidden=devs.length<2;
-      let miss=0; camT=setInterval(()=>{ const g=grab(); if(!g) return; const f=detect(g); if(f) miss=0; else if(++miss<2&&$('tplView').classList.contains('found')) return; // one missed look doesn't count, so the green doesn't flicker
-        const ok=!!f; st.textContent=ok?'✓ Sheet found. Press Capture.':'Show the whole sheet with all four corner squares'; st.classList.toggle('found',ok); $('tplSnap').classList.toggle('primary',ok); $('tplView').classList.toggle('found',ok); outline(f,g); },300);
+      /* The green outline is steadied: small wobbles are averaged out, a one-off jump is ignored, and if the sheet really
+         moves the outline follows on the next look. One missed look doesn't hide it either. */
+      let miss=0,sm=null,jump=null; const far=(p,q,g)=>Math.max(...p.map((a,i)=>Math.hypot(a[0]-q[i][0],a[1]-q[i][1])))>Math.hypot(g.width,g.height)*.04;
+      camT=setInterval(()=>{ const g=grab(); if(!g) return; let f=detect(g);
+        if(f){ miss=0; if(!sm) sm=f.pts; else if(!far(sm,f.pts,g)){ sm=sm.map((p,i)=>[p[0]*.6+f.pts[i][0]*.4,p[1]*.6+f.pts[i][1]*.4]); jump=null; }
+          else if(jump&&!far(jump,f.pts,g)){ sm=f.pts; jump=null; } else { jump=f.pts; } f={...f,pts:sm}; }
+        else if(++miss<3&&sm){ f={pts:sm}; } else { sm=null; jump=null; }
+        const ok=!!f; st.textContent=ok?'✓ Sheet found. Press Capture.':'Show the whole sheet with all four corner squares'; st.classList.toggle('found',ok); $('tplSnap').classList.toggle('primary',ok); $('tplView').classList.toggle('found',ok); outline(f,g); },220);
     }catch(e){ st.textContent="The camera isn't available on this device."; stream=null; } }
   async function snap(){ const g=grab(); if(!g||busy) return; const st=$('tplCamMsg'); busy=true; const s=await processCanvas(g,'Webcam sheet '+(sheets.length+1)); busy=false; if(s.error){ st.textContent=s.error+'. Try again.'; return; } sheets.push(s); renderRow(s); count(); toast('Got it. Put the next sheet under the camera.'); }
   function close(){ stopCam(); $('tplDlg').close(); }
