@@ -93,7 +93,9 @@ async function applyFix(a,cut,box0){ checkpoint(); const ob=box0.map(v=>v*cut.k)
     for(const o of s.items) if(o.link===it.id){ kid(o); (s.take&&s.take.tracks[o.id]||[]).forEach(kidF); } }
   project.cast=project.cast.map(x=>x===a.id?b.id:x); refreshAll(); dirty(); toast('Cutout fixed. Undo puts the old one back.'); }
 function placeCutout(a){ const k=Math.min(420/a.h,520/a.w,1.4), s=cur(), n=s.items.length;
-  const it={id:uid(),assetId:a.id,x:W/2+[0,-300,300,-150,150][n%5],y:H*.58+((n%3)-1)*30,s:k,r:0,flip:false,anim:(project.scenes.flatMap(q=>q.items).find(i=>i.assetId===a.id&&i.anim)||{}).anim||null,fixed:!!(project.scenes.flatMap(q=>q.items).find(i=>i.assetId===a.id)||{}).fixed}; s.items.push(it); selId=it.id; return it; }
+  const it={id:uid(),assetId:a.id,x:W/2+[0,-300,300,-150,150][n%5],y:H*.58+((n%3)-1)*30,s:k,r:0,flip:false,anim:(project.scenes.flatMap(q=>q.items).find(i=>i.assetId===a.id&&i.anim)||{}).anim||null,fixed:!!(project.scenes.flatMap(q=>q.items).find(i=>i.assetId===a.id)||{}).fixed};
+  { const prev=project.scenes.flatMap(q=>q.items).find(i=>i.assetId===a.id); it.edge=prev?!!prev.edge:true; } // paper edge on by default; a cutout used before keeps its choice
+  s.items.push(it); selId=it.id; return it; }
 
 /* ---------- drawing ---------- */
 function drawBackdrop(c,b){
@@ -192,16 +194,17 @@ function paperEdge(im){ let E=edges.get(im); if(E) return E; const w=im.naturalW
     oc.closePath(); }
   oc.fill('nonzero'); oc.drawImage(sil,0,0); // never trims into the drawing itself
   const c=document.createElement('canvas'); c.width=W2; c.height=H2; const cc=c.getContext('2d');
-  cc.save(); cc.shadowColor='rgba(0,0,0,.28)'; cc.shadowBlur=Math.max(2,r*.5); cc.shadowOffsetX=r*.12; cc.shadowOffsetY=r*.22; cc.drawImage(out,0,0); cc.restore();
+  cc.save(); cc.shadowColor='rgba(0,0,0,.2)'; cc.shadowBlur=Math.max(1.5,r*.18); cc.drawImage(out,0,0); cc.restore(); // just a faint rim, so white paper still shows on a pale backdrop; the drop shadow does the rest
   cc.drawImage(out,0,0); cc.drawImage(im,pad,pad,w,h); E={c,pad}; edges.set(im,E); return E; }
 /* Drop shadow: a soft shadow just behind each cutout, as if the puppet is held a little in front of the backdrop.
    The blurred shape is made once per picture; it always falls down and to the right on the stage, whichever way the cutout is turned. */
 const shadowsOn=()=>project.shadows!==false;
 const shades=new WeakMap();
-function shadowOf(im){ let S=shades.get(im); if(S) return S; const w=im.naturalWidth,h=im.naturalHeight; if(!w||!h||!im.complete) return null;
+function shadowOf(im){ let S=shades.get(im); if(S) return S; const w=im.naturalWidth||im.width,h=im.naturalHeight||im.height; if(!w||!h||im.complete===false) return null;
   const b=clamp(Math.max(w,h)*.018,3,22),pad=Math.ceil(b*2.5),c=document.createElement('canvas'); c.width=w+2*pad; c.height=h+2*pad; const g=c.getContext('2d'),far=c.width+w+50;
   g.shadowColor='rgba(25,15,5,.38)'; g.shadowBlur=b; g.shadowOffsetX=far; g.drawImage(im,pad-far,pad,w,h); S={c,pad}; shades.set(im,S); return S; }
-function drawShadow(c,e){ if(!e||!e.im||(e.it&&e.it.edge)) return; const S=shadowOf(e.im); if(!S) return; const m=e.m,w=e.im.naturalWidth,h=e.im.naturalHeight,size=Math.max(w,h)*Math.sqrt(Math.abs(mdet(m))),pin=e.it&&e.it.fixed,d=(5+6*Math.min(1,size/500))*(pin?.5:1);
+// With a paper edge on, the shadow is cast by the paper (edge and all), so it shows beyond the white border instead of hiding under it.
+function drawShadow(c,e){ if(!e||!e.im) return; const E=e.it&&e.it.edge?paperEdge(e.im):null,src=E?E.c:e.im,S=shadowOf(src); if(!S) return; const m=e.m,w=src.width||src.naturalWidth,h=src.height||src.naturalHeight,size=Math.max(w,h)*Math.sqrt(Math.abs(mdet(m))),pin=e.it&&e.it.fixed,d=(5+6*Math.min(1,size/500))*(pin?.5:1);
   c.save(); c.globalAlpha=(pin?.6:1)*opacityOf(e.it); c.translate(d*.65,d); c.transform(m[0],m[1],m[2],m[3],m[4],m[5]); c.drawImage(S.c,-w/2-S.pad,-h/2-S.pad); c.restore(); }
 function cornersOf(e){ if(!e||!e.im) return null; const w=e.im.naturalWidth/2,h=e.im.naturalHeight/2,A=(x,y)=>mapp(e.m,x,y); return {tl:A(-w,-h),tr:A(w,-h),br:A(w,h),bl:A(-w,h)}; }
 function drawScene(c,scene,poseOf,t=0,mats,o={}){ mats=mats||sceneMats(scene,poseOf,t,true,o.wob); c.save(); c.beginPath(); c.rect(0,0,W,H); c.clip(); const sp=!!scene.shadow;
@@ -937,7 +940,7 @@ async function downloadZip(){ const z=new JSZip(); expResults.forEach(r=>z.file(
 
 /* ---------- words ---------- */
 async function addWords(){ const t=await ask('Add words','Type a title, a label or a speech bubble.',[['Cancel',null],['Add','__input','primary']],''); if(!t||!t.trim()) return; const txt=t.trim().slice(0,80),lines=txt.split('\n'),fs=96,c=document.createElement('canvas'),g=c.getContext('2d'),font=`800 ${fs}px ui-rounded,"Trebuchet MS",sans-serif`; g.font=font; const w=Math.ceil(g.measureText(txt).width)+56,h=fs+60; c.width=w;c.height=h; g.font=font; g.textBaseline='middle'; g.textAlign='center'; g.lineJoin='round'; g.lineWidth=18; g.strokeStyle='#fff'; g.strokeText(txt,w/2,h/2); g.fillStyle='#2a2320'; g.fillText(txt,w/2,h/2);
-  const blob=await new Promise(r=>c.toBlob(r,'image/png')); checkpoint(); const a=addAsset('cutout',blob,txt,w,h); await loadImg(a); project.cast.push(a.id); const it=placeCutout(a); it.s=Math.min(1,900/w); it.y=H*.2; renderCast(); updateItemBar(); dirty(); }
+  const blob=await new Promise(r=>c.toBlob(r,'image/png')); checkpoint(); const a=addAsset('cutout',blob,txt,w,h); await loadImg(a); project.cast.push(a.id); const it=placeCutout(a); it.edge=false; it.s=Math.min(1,900/w); it.y=H*.2; /* words already have their own white outline */ renderCast(); updateItemBar(); dirty(); }
 
 /* ---------- record, trim and rename sound effects ---------- */
 let sfxTimer=0,sfxT0=0,sfxX={mode:'new',ref:null,buf:null,a:0,b:0,blob:null,play:null};
@@ -983,7 +986,7 @@ async function importSheets(sheets){ checkpoint();
   const blank=project.scenes.length===1&&!project.scenes[0].items.length&&!project.scenes[0].take, added=[], base=blank?0:project.scenes.length;
   const jpg=c=>new Promise(r=>c.toBlob(r,'image/jpeg',.88));
   const cutoutOf=async ch=>{ const a=addAsset('cutout',ch.cut.blob,'Cutout',ch.cut.w,ch.cut.h); await keepSource(a,ch.cut); await loadImg(a); project.cast.push(a.id); return a; };
-  const place=(n,list)=>{ const count=list.length; list.forEach(({a,anim},i)=>{ const k=Math.min(320/a.h,Math.min(300,W*.9/count)/a.w,1.6); n.items.push({id:uid(),assetId:a.id,x:W*(i+1)/(count+1),y:H*.6,s:k,r:0,flip:false,anim:anim||null}); }); };
+  const place=(n,list)=>{ const count=list.length; list.forEach(({a,anim},i)=>{ const k=Math.min(320/a.h,Math.min(300,W*.9/count)/a.w,1.6); n.items.push({id:uid(),assetId:a.id,x:W*(i+1)/(count+1),y:H*.6,s:k,r:0,flip:false,anim:anim||null,edge:true}); }); };
   const sceneFrom=async sh=>{ const n=blankScene(base+added.length+1);
     if(sh.bg){ const a=addAsset('backdrop',await jpg(sh.bg),'Sheet '+(base+added.length+1),sh.bg.width,sh.bg.height); await loadImg(a); project.backdrops.push(a.id); n.backdrop={type:'asset',id:a.id}; }
     if(sh.script){ const a=addAsset('script',await jpg(sh.script),sh.kind==='stage'?'What happens':'Script',sh.script.width,sh.script.height); n.script=a.id; }
