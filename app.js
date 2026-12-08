@@ -1080,7 +1080,7 @@ function wire(){
   $('itLink').onclick=linkStart;
   $('itEdge').onclick=()=>{ const it=sel(); if(!it) return; checkpoint(); it.edge=!it.edge; updateItemBar(); dirty(); };
   $('itLight').onclick=()=>{ const it=sel(); if(!it) return; checkpoint(); it.light=!it.light; updateItemBar(); dirty(); toast(it.light?(cur().tod>.5?'Light: it glows and lights up the dark around it.':'Light: it glows in the dark. Slide ☀️ down towards 🌙 to see it.'):'Not a light any more.',2600); };
-  $('shadowScene').onclick=()=>{ if(mode!=='setup') return; checkpoint(); const s=cur(); if(s.shadow) delete s.shadow; else s.shadow=true; refreshAll(); dirty(); toast(s.shadow?'Shadow puppets: this scene is a lamp-lit screen, and the cutouts are shadows. Holes cut in a cutout let the light through.':'Stick puppets: this scene is back in colour.',3200); };
+  $('shadowScene').onclick=()=>{ if(mode!=='setup') return; checkpoint(); const s=cur(); if(s.shadow) delete s.shadow; else s.shadow=true; refreshAll(); dirty(); };
   sliderWire();
   $('itFixed').onclick=()=>{ const it=sel(); if(!it) return; checkpoint(); it.fixed=!it.fixed; updateItemBar(); dirty(); toast(it.fixed?'Pinned: it stays put while recording, and taps go through it.':'Not pinned: you can drag it while recording.',2400); };
   $('itLoop').onclick=()=>{ const it=sel(); if(!it) return; if(it.loop){ checkpoint(); it.loop.on=!it.loop.on; updateItemBar(); dirty(); } else teachStart(); };
