@@ -122,11 +122,15 @@ const Template=(()=>{
   function whiten(c,paper){ const g=Math.min(1.6,Math.max(1,250/paper)); if(g<=1.01) return c; const x=c.getContext('2d'),o=x.getImageData(0,0,c.width,c.height),d=o.data; for(let q=0;q<d.length;q+=4){ d[q]*=g;d[q+1]*=g;d[q+2]*=g; } x.putImageData(o,0,0); return c; }
 
   /* ---- one sheet ---- */
-  async function processCanvas(cv,name){
-    const f=detect(cv); if(!f) return {name,error:"Couldn't find the four corner squares"};
+  async function processCanvas(cv,name,found){
+    const f=found||detect(cv); if(!f) return {name,error:"Couldn't find the four corner squares"};
     const sw=cv.width,sh=cv.height,src=cv.getContext('2d',{willReadFrequently:true}).getImageData(0,0,sw,sh).data,H=homography(L.marks,f.pts); if(!H) return {name,error:'The page is too skewed'};
     // Which page is it? Read the code squares before evening out the light (the light needs to know where the boxes are).
-    let code=''; for(let i=0;i<4;i++){ const c=warp(src,sw,sh,H,{x:CODE.x+i*CODE.p+.8,y:CODE.y+.8,w:CODE.s-1.6,h:CODE.s-1.6},10,null); code+=inked(c,f.paper)>.5?'1':'0'; }
+    // Judge each code square against the blank paper just above it, by brightness only: under warm or dim light the paper
+    // itself looks coloured or grey, which used to read every square as filled in.
+    const meanB=c=>{ const d=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,c.width,c.height).data; let t=0; for(let q=0;q<d.length;q+=4) t+=d[q]+d[q+1]+d[q+2]; return t/(d.length/4)/3; };
+    const ref=meanB(warp(src,sw,sh,H,{x:CODE.x-1,y:CODE.y-4.5,w:4*CODE.p+1,h:2.5},10,null));
+    let code=''; for(let i=0;i<4;i++){ const c=warp(src,sw,sh,H,{x:CODE.x+i*CODE.p+.8,y:CODE.y+.8,w:CODE.s-1.6,h:CODE.s-1.6},10,null); code+=meanB(c)<ref*.6?'1':'0'; }
     const which=CODES[code]; if(!which) return {name,error:"Couldn't read the page code at the bottom"};
     const lay=LAYOUTS[which],light=lightField(src,sw,sh,H,lay.paper),P=250;
     const tick=b=>{ const c=warp(src,sw,sh,H,{x:b.x+1.1,y:b.y+1.1,w:b.s-2.2,h:b.s-2.2},8,light); return inked(c,P)>.16; };
@@ -159,7 +163,7 @@ const Template=(()=>{
   }
 
   /* ---- dialog ---- */
-  let sheets=[],onAdd=null,hasStoryCast=()=>false,toast=()=>{},stream=null,camT=0,devs=[],devI=0,busy=false;
+  let sheets=[],onAdd=null,hasStoryCast=()=>false,toast=()=>{},stream=null,camT=0,devs=[],devI=0,busy=false,live=null,holdMsg=0;
   const tick=()=>new Promise(r=>setTimeout(r));
   async function addFiles(files){
     if(busy) return; busy=true; $('tplAdd').disabled=true; const t0=performance.now(); let done=0;
@@ -209,13 +213,22 @@ const Template=(()=>{
       /* The green outline is steadied: small wobbles are averaged out, a one-off jump is ignored, and if the sheet really
          moves the outline follows on the next look. One missed look doesn't hide it either. */
       let miss=0,sm=null,jump=null; const far=(p,q,g)=>Math.max(...p.map((a,i)=>Math.hypot(a[0]-q[i][0],a[1]-q[i][1])))>Math.hypot(g.width,g.height)*.04;
-      camT=setInterval(()=>{ const g=grab(); if(!g) return; let f=detect(g);
-        if(f){ miss=0; if(!sm) sm=f.pts; else if(!far(sm,f.pts,g)){ sm=sm.map((p,i)=>[p[0]*.6+f.pts[i][0]*.4,p[1]*.6+f.pts[i][1]*.4]); jump=null; }
+      live=null;
+      camT=setInterval(()=>{ if(busy) return; const g=grab(); if(!g) return; let f=detect(g);
+        if(f){ live={pts:f.pts,paper:f.paper,t:Date.now()}; miss=0; if(!sm) sm=f.pts; else if(!far(sm,f.pts,g)){ sm=sm.map((p,i)=>[p[0]*.6+f.pts[i][0]*.4,p[1]*.6+f.pts[i][1]*.4]); jump=null; }
           else if(jump&&!far(jump,f.pts,g)){ sm=f.pts; jump=null; } else { jump=f.pts; } f={...f,pts:sm}; }
         else if(++miss<3&&sm){ f={pts:sm}; } else { sm=null; jump=null; }
-        const ok=!!f; st.textContent=ok?'✓ Sheet found. Press Capture.':'Show the whole sheet with all four corner squares'; st.classList.toggle('found',ok); $('tplSnap').classList.toggle('primary',ok); $('tplView').classList.toggle('found',ok); outline(f,g); },220);
+        if(f&&live) live.sm=f.pts; const ok=!!f; if(Date.now()>holdMsg) st.textContent=ok?'✓ Sheet found. Press Capture.':'Show the whole sheet with all four corner squares'; st.classList.toggle('found',ok); $('tplSnap').classList.toggle('primary',ok); $('tplView').classList.toggle('found',ok); outline(f,g); },220);
     }catch(e){ st.textContent="The camera isn't available on this device."; stream=null; } }
-  async function snap(){ const g=grab(); if(!g||busy) return; const st=$('tplCamMsg'); busy=true; const s=await processCanvas(g,'Webcam sheet '+(sheets.length+1)); busy=false; if(s.error){ st.textContent=s.error+'. Try again.'; return; } sheets.push(s); renderRow(s); count(); toast('Got it. Put the next sheet under the camera.'); }
+  /* Capture: look again at a fresh picture (a few tries, as a single look can miss). If those all miss but the sheet was
+     found a moment ago, use where it was then: the green box said it was there, so Capture should trust it. */
+  async function snap(){ if(busy||!stream) return; const st=$('tplCamMsg'); busy=true; st.textContent='Reading the sheet…'; holdMsg=Infinity;
+    await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,30)));
+    let g=null,f=null; for(let i=0;i<4&&!f;i++){ if(i) await new Promise(r=>setTimeout(r,120)); g=grab(); if(g) f=detect(g); }
+    if(!f&&g&&live&&Date.now()-live.t<1500) f={pts:live.sm||live.pts,paper:live.paper};
+    let s; try{ s=g?await processCanvas(g,'Webcam sheet '+(sheets.length+1),f):{error:'The camera picture isn\'t ready yet'}; }catch(e){ console.warn(e); s={error:'Something went wrong reading that sheet'}; } busy=false;
+    if(s.error){ st.textContent=s.error+'. Hold the camera steady and try again.'; st.classList.remove('found'); holdMsg=Date.now()+3500; return; }
+    holdMsg=0; sheets.push(s); renderRow(s); count(); toast('Got it. Put the next sheet under the camera.'); }
   function close(){ stopCam(); $('tplDlg').close(); }
   function open(){ sheets=[]; $('tplRows').innerHTML=''; count(); $('tplDlg').showModal(); }
   function init(o){ ({onAdd,toast}=o); if(o.hasStoryCast) hasStoryCast=o.hasStoryCast;
