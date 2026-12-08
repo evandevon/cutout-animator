@@ -155,8 +155,11 @@ const Library=(()=>{
   for(const i of items) if(i.cat==='Buildings'||(i.cat==='Nature'&&!['cloud','sun','moon','star'].includes(i.id))) i.scenery=true; // starts as scenery; can be changed
   // The characters from the example story templates, drawn as on the printed pages (library/story-art.js, made by tools/make_library_art.py)
   const ART=window.STORY_ART||{chars:[],backdrops:[]};
-  for(const ch of ART.chars) items.push({id:ch.id,name:ch.name,cat:'Story characters',alive:true,anim:ch.anim,src:ch.file,story:ch.story,genre:ch.genre});
-  const CATS=['People','Animals','Nature','Buildings','Vehicles','Things',...(ART.chars.length?['Story characters']:[])];
+  // Each story character sits in the tab it belongs in (a dog with Animals, a train with Vehicles), under its story's heading.
+  const STORY_CAT={'The kite':'Things','The crystal':'Things','Gloop-bot':'Things','The train':'Vehicles','The Wind':'Nature',
+    'Pip':'Animals','Maggie the magpie':'Animals','Shadow':'Animals','Hoot':'Animals','Flit':'Animals','Zip':'Animals','Ember':'Animals','Shelly':'Animals','Puff':'Animals','Inky':'Animals','Chomp':'Animals','Sunny':'Animals'};
+  for(const ch of ART.chars) items.push({id:ch.id,name:ch.name,cat:STORY_CAT[ch.name]||'People',alive:true,anim:ch.anim,src:ch.file,story:ch.story,genre:ch.genre});
+  const CATS=['People','Animals','Nature','Buildings','Vehicles','Things'];
   const picOf=it=>it.src||'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(it.svg);
 
   /* Rasterise with a paper-white edge, so premade pieces look cut out like students' drawings. */
