@@ -1032,7 +1032,7 @@ function wire(){
           checkpoint(); cur().backdrop={type:'asset',id:a.id}; renderBack(); redraw(); dirty(); };
         sg.append(b); } },
     onPick:async item=>{ checkpoint(); let a=Object.values(project.assets).find(x=>x.libId===item.id&&x.kind==='cutout'); if(!a){ const c=await Library.toCutout(item); a=addAsset('cutout',c.blob,item.name,c.w,c.h); a.libId=item.id; await loadImg(a); } if(!project.cast.includes(a.id)) project.cast.push(a.id); const it=placeCutout(a); it.anim=item.anim||(item.alive?'sway':null); if(item.scenery) it.fixed=true; updateItemBar(); renderCast(); updateItemBar(); dirty(); toast(item.name+' added to the stage.',1500); }});
-  $('addLibrary').onclick=()=>Library.open();
+  $('addLibrary').onclick=()=>Library.open(); $('addBackLib').onclick=()=>Library.open('Backdrops');
   /* The app always fills the window: pinches and double-taps never zoom the page (iPad Safari ignores the viewport's
    user-scalable=no, so its own gesture events are stopped too). Pinching a cutout on the stage still resizes the cutout.
    Double-tap zoom is turned off in the CSS (touch-action), which keeps quick double taps on buttons working.

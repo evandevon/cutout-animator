@@ -49,6 +49,7 @@
     </section>
     <section class="tab" id="tab-back" hidden>
       <button id="addBackdrop" class="primary wide">📷 Add a backdrop</button>
+      <button id="addBackLib" class="wide">🖼️ Choose from the library</button>
       <div id="backList" class="grid wideThumbs"></div>
       <label class="row">Plain colour <input type="color" id="backColor" value="#bfe3f5"></label>
       <p class="hint">Use the sliders beside the stage: ☀️ on the left for day and night, 🌊 on the right for the sea.</p>
@@ -209,7 +210,7 @@
 </dialog>
 
 <dialog id="libDlg" class="full">
-  <div class="dlgHead"><h2>Library</h2><div class="spacer"></div><button id="libClose" class="primary">Done</button></div>
+  <div class="dlgHead"><h2 id="libTitle">Library</h2><div class="spacer"></div><button id="libClose" class="primary">Done</button></div>
   <p class="hint" id="libHint">Tap as many as you like. They go straight onto the stage.</p>
   <div id="libTabs" class="libTabs"></div>
   <div id="libGrid"></div>
@@ -302,7 +303,7 @@
     <li><b>Press Record.</b> Tell the story and drag your cutouts at the same time. Several people can drag different cutouts on a touch screen. To stop before it starts, tap the countdown or press Cancel.</li>
     <li><b>Teach a move.</b> Tap a cutout, press Teach a move, then drag it and let go. It repeats that move for the whole recording. If you grab it, it follows you, then glides back to where you grabbed it and carries on.</li>
     <li><b>Sound effects.</b> In the Sounds tab, record your own sounds first. Tick the ones you want on each scene and they become big buttons under the stage. Tap them while recording, or press their number keys, so one person can do sounds while another moves the cutouts. Teachers can turn on a ready-made sound library in the ☰ menu.</li>
-    <li><b>More scenes.</b> ＋ New scene makes a scene from filled-in templates, or a blank one with the library open to pick a backdrop. Hold a scene until it lifts, then drag it: a line shows where it will go. Hold a scene and let go (or right-click it) for its menu: <b>⧉ Copy</b> puts a copy straight after it, <b>🗑 Delete</b> removes it.</li>
+    <li><b>More scenes.</b> ＋ New scene makes a scene from filled-in templates, or a blank one with the backdrop library open. Hold a scene until it lifts, then drag it: a line shows where it will go. Hold a scene and let go (or right-click it) for its menu: <b>⧉ Copy</b> puts a copy straight after it, <b>🗑 Delete</b> removes it.</li>
     <li><b>▶ Preview</b> shows the scene with its sounds; tap another scene along the bottom to preview that one, or ▶▶ Play all to watch the whole story. What you recorded plays once, and animations, taught moves, background sound and music keep going until you press Stop. The timeline underneath shows the recording: tap it to jump, and drag the yellow ends to cut a slow start or a messy ending off the video. Beside the stage are upright volume sliders for the sounds in this scene (🎤 Voice, 🌧️ Background, 🎵 Music, 🔊 Effects): move them while it plays until it sounds right. Each scene keeps its own levels, and the video uses them. Space pauses. When it says "🎬 Video ends here", the rest is not in the video. <b>▶▶ Play all</b> plays the story the way the video will.</li>
     <li><b>Redo.</b> On a scene that already has a recording, Record becomes Redo. It asks whether to <b>Add to it</b> (the scene plays back so you can move another cutout or add more voice; this is how to move several cutouts with a mouse) or <b>Replace it</b>.</li>
     <li><b>Make video</b> (on an iPad, then 📷 Save to Photos and choose Save Video) makes one video of the whole story, or a separate video for each scene. Small is best for sharing and email; Standard and Best are sharper on a big screen. The size shown is a rough guide. <b>Save project</b> keeps a file you can open later and keep editing.</li>
