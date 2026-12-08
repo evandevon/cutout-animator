@@ -47,7 +47,13 @@ const StageFX=(()=>{
     c.globalCompositeOperation='multiply'; c.fillStyle=`rgba(235,215,190,${.06*(1-k)})`; c.fillRect(0,0,W,H); c.restore(); }
   const sils=new WeakMap();
   function silhouette(im){ let S=sils.get(im); if(S) return S; const w=im.naturalWidth,h=im.naturalHeight; if(!w||!h||!im.complete) return null; const b=Math.max(1.5,Math.max(w,h)*.006),pad=Math.ceil(b*3);
-    const sh=mk(w,h),sg=sh.getContext('2d'); sg.drawImage(im,0,0); sg.globalCompositeOperation='source-in'; sg.fillStyle=INK; sg.fillRect(0,0,w,h);
+    // Carved, not flat: the drawing's dark lines stay the darkest ink and the parts between them are a shade lighter
+    // (more so where the drawing was lighter), so faces and details just show, as in a leather shadow puppet.
+    const sh=mk(w,h),sg=sh.getContext('2d',{willReadFrequently:true}); sg.drawImage(im,0,0);
+    try{ const o=sg.getImageData(0,0,w,h),d=o.data,T=[170,145,110],I=[33,23,15];
+      for(let q=0;q<d.length;q+=4){ const l=(d[q]+d[q+1]+d[q+2])/765,v=l<.3?0:.06+.14*l; d[q]=I[0]+(T[0]-I[0])*v; d[q+1]=I[1]+(T[1]-I[1])*v; d[q+2]=I[2]+(T[2]-I[2])*v; }
+      sg.putImageData(o,0,0); }
+    catch(_){ sg.globalCompositeOperation='source-in'; sg.fillStyle=INK; sg.fillRect(0,0,w,h); } // a picture the browser won't let us read: plain shadow
     const c=mk(w+2*pad,h+2*pad),g=c.getContext('2d'); g.shadowColor='rgba(33,23,15,.7)'; g.shadowBlur=b; g.drawImage(sh,pad,pad); S={c,pad}; sils.set(im,S); return S; }
 
   /* ---------- water ---------- */
