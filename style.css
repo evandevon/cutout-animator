@@ -24,6 +24,7 @@ input[type=range]{flex:1;min-width:5rem;accent-color:var(--accent);height:2rem}
 select,#askInput,#projName,#sfxName{font:inherit;min-height:var(--tap);padding:.3rem .5rem;border:2px solid var(--line);border-radius:.5rem;background:#fff;color:var(--ink);min-width:0;-webkit-user-select:text;user-select:text}
 #top{min-width:0;display:flex;align-items:center;gap:.5rem;padding:.5rem .75rem;padding-top:max(.5rem,env(safe-area-inset-top))}
 #top h1{font-size:1.25rem;margin:0 .4rem 0 0;white-space:nowrap}
+#ver{font-size:.7rem;opacity:.45;white-space:nowrap;margin-left:-.5rem;align-self:flex-end;padding-bottom:.35rem}
 #projName{width:clamp(5rem,16vw,16rem);flex:0 1 auto}
 #main{display:grid;grid-template-columns:clamp(15rem,22vw,26rem) minmax(0,1fr);gap:.6rem;padding:0 .75rem;min-height:0}
 #side{display:flex;flex-direction:column;min-height:0;background:var(--card);border:2px solid var(--line);border-radius:.6rem;overflow:hidden}

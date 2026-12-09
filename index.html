@@ -5,11 +5,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Cutout Animator</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=1.2">
+<script>/* Version check: iPads can hold on to old copies of the app, even after a refresh. If the site has a newer version
+   than this page, load the page again with the new number so every file comes fresh. Once per version, so it can't loop. */
+window.APP_VERSION='1.2';
+fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{ if(j.v&&j.v!==window.APP_VERSION){ const k='ca-reload-'+j.v; try{ if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,'1'); }catch(_){ return; } const u=new URL(location.href); u.searchParams.set('v',j.v); location.replace(u); } }).catch(()=>{});
+</script>
 </head>
 <body>
 <header id="top">
   <h1><span aria-hidden="true">✂︎</span> Cutout Animator</h1>
+  <span id="ver" title="Version">v1.2</span>
   <input id="projName" aria-label="Project name" value="My animation" maxlength="60">
   <div class="spacer"></div>
   <button id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
@@ -341,17 +347,17 @@
 </dialog>
 
 <div id="toast" role="status" hidden></div>
-<script src="vendor/jszip.js"></script>
-<script src="vendor/mp4-muxer.js"></script>
-<script src="vendor/pdf/pdf.min.js"></script>
-<script src="picture.js"></script>
-<script src="audio.js"></script>
-<script src="cut.js"></script>
-<script src="library/story-art.js"></script>
-<script src="library.js"></script>
-<script src="template.js"></script>
-<script src="weather.js"></script>
-<script src="stagefx.js"></script>
-<script src="app.js"></script>
+<script src="vendor/jszip.js?v=1.2"></script>
+<script src="vendor/mp4-muxer.js?v=1.2"></script>
+<script src="vendor/pdf/pdf.min.js?v=1.2"></script>
+<script src="picture.js?v=1.2"></script>
+<script src="audio.js?v=1.2"></script>
+<script src="cut.js?v=1.2"></script>
+<script src="library/story-art.js?v=1.2"></script>
+<script src="library.js?v=1.2"></script>
+<script src="template.js?v=1.2"></script>
+<script src="weather.js?v=1.2"></script>
+<script src="stagefx.js?v=1.2"></script>
+<script src="app.js?v=1.2"></script>
 </body>
 </html>
