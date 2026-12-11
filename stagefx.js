@@ -52,7 +52,15 @@ const StageFX=(()=>{
     c.globalCompositeOperation='multiply'; c.fillStyle=`rgba(235,215,190,${.06*(1-k)})`; c.fillRect(0,0,W,H); c.restore(); }
   const sils=new WeakMap();
   function silhouette(im){ let S=sils.get(im); if(S) return S; const w=im.naturalWidth,h=im.naturalHeight; if(!w||!h||!im.complete) return null; const b=Math.max(1.5,Math.max(w,h)*.006),pad=Math.ceil(b*3);
-    const sh=mk(w,h),sg=sh.getContext('2d'); sg.drawImage(im,0,0); sg.globalCompositeOperation='source-in'; sg.fillStyle=INK; sg.fillRect(0,0,w,h);
+    // Black stays shadow, white lets the light through: white parts inside a cutout (eyes, patterns, an outlined body)
+    // become holes in the shadow, like cut paper. The white paper rim round the outside stays solid, so the outline stays bold.
+    const sh=mk(w,h),sg=sh.getContext('2d',{willReadFrequently:true}); sg.drawImage(im,0,0);
+    try{ const o=sg.getImageData(0,0,w,h),d=o.data,m=mk(w,h),mg=m.getContext('2d',{willReadFrequently:true});
+      mg.filter='blur('+Math.max(3,Math.round(Math.max(w,h)*.02))+'px)'; mg.drawImage(im,0,0); const A=mg.getImageData(0,0,w,h).data;
+      for(let q=0;q<d.length;q+=4){ const r=d[q],g=d[q+1],b=d[q+2],l=(r+g+b)/3,white=Math.max(r,g,b)-Math.min(r,g,b)<40?Math.max(0,Math.min(1,(l-170)/45)):0,inner=Math.max(0,Math.min(1,(A[q+3]-238)/6));
+        d[q]=33; d[q+1]=23; d[q+2]=15; d[q+3]=Math.round(d[q+3]*(1-white*inner)); }
+      sg.putImageData(o,0,0); }
+    catch(_){ sg.clearRect(0,0,w,h); sg.drawImage(im,0,0); sg.globalCompositeOperation='source-in'; sg.fillStyle=INK; sg.fillRect(0,0,w,h); }
     const c=mk(w+2*pad,h+2*pad),g=c.getContext('2d'); g.shadowColor='rgba(33,23,15,.7)'; g.shadowBlur=b; g.drawImage(sh,pad,pad); S={c,pad}; sils.set(im,S); return S; }
 
   /* ---------- water ---------- */
