@@ -1094,17 +1094,23 @@ function wire(){
   Template.init({toast,onAdd:importSheets,hasStoryCast:()=>!!(project.storyCast||[]).some(x=>x&&project.assets[x.assetId])});
   Library.init({drag:dragToStage,backdrops:(grid,redraw,pick)=>{ const g=document.createElement('div'); g.className='grid wideThumbs'; grid.append(g);
       const ph=document.createElement('button'); ph.className='thumb libPhoto'; ph.innerHTML='<span class="big">📷</span><span class="lab">Use a photo or drawing</span>'; ph.onclick=()=>{ $('libDlg').close(); if(pick) pick('photo'); else Cut.open('backdrop'); };
-      renderBack(g,redraw,pick); g.prepend(ph);
+      if(pick) renderBack(g,redraw,pick); g.prepend(ph); // choosing for a new scene: your own backdrops and the plain ones are offered too
       // the backdrops from the example story templates, grouped by story; picking one adds it to this project's backdrops
       let story=null,sg=null;
       for(const bd of Library.storyBackdrops){ if(bd.story!==story){ story=bd.story; const h=document.createElement('h3'); h.className='libStory'; h.textContent=bd.story+' · '+bd.genre; sg=document.createElement('div'); sg.className='grid wideThumbs'; grid.append(h,sg); }
-        const have=Object.values(project.assets).find(x=>x.libId===bd.id&&x.kind==='backdrop'),on=have&&cur().backdrop.type==='asset'&&cur().backdrop.id===have.id;
-        const b=document.createElement('button'); b.className='thumb'+(on?' on':''); b.title=bd.name; const im=new Image(); im.alt=''; im.loading='lazy'; im.src=bd.thumb; const l=document.createElement('span'); l.className='lab'; l.textContent=bd.name; b.append(im,l);
+        const mine=()=>project.backdrops.map(id=>project.assets[id]).find(a=>a&&a.libId===bd.id);
+        const b=document.createElement('button'); b.className='thumb'+(!pick&&mine()?' added':''); b.title=bd.name; const im=new Image(); im.alt=''; im.loading='lazy'; im.src=bd.thumb; const l=document.createElement('span'); l.className='lab'; l.textContent=bd.name; b.append(im,l);
         const get=async()=>{ let a=Object.values(project.assets).find(x=>x.libId===bd.id&&x.kind==='backdrop');
           if(!a){ try{ const q=await fetch(bd.file); if(!q.ok) throw 0; a=addAsset('backdrop',await q.blob(),bd.name,W,H); a.libId=bd.id; await loadImg(a); }catch(_){ toast('Could not load that backdrop. Check the internet connection.'); return null; } }
           if(!project.backdrops.includes(a.id)) project.backdrops.push(a.id); return {type:'asset',id:a.id}; };
         if(pick) b.onclick=async()=>{ const d=await get(); if(d) pick(d); };
-        else { b.title='Drag it onto the stage.'; dragToStage(b,async()=>{ const d=await get(); if(!d) return; checkpoint(); cur().backdrop=d; renderBack(); redraw(); dirty(); }); }
+        else { // like the character library: tap to add it to your backdrops (✓), tap again to take it out; then drag it from the Backdrop tab onto the stage
+          b.title='Tap to add it to your backdrops (tap again to take it out)'; b.setAttribute('aria-pressed',!!mine());
+          b.onclick=async()=>{ if(b.dataset.busy) return; b.dataset.busy=1; try{ const a=mine();
+              if(a){ if(project.scenes.some(s=>s.backdrop.type==='asset'&&s.backdrop.id===a.id)) toast(bd.name+' is used in a scene, so it stays in your backdrops.',3500);
+                else { checkpoint(); project.backdrops=project.backdrops.filter(id=>id!==a.id); renderBack(); dirty(); } }
+              else { b.classList.add('added'); checkpoint(); if(!await get()){ undoStack.pop(); undoBtns(); } renderBack(); dirty(); }
+              b.classList.toggle('added',!!mine()); b.setAttribute('aria-pressed',!!mine()); } finally{ delete b.dataset.busy; } }; }
         sg.append(b); } },
     // The library fills "my cutouts": tap a character to add it (✓), tap again to take it back out. Then drag it onto the stage.
     isAdded:it=>project.cast.some(id=>{ const a=project.assets[id]; return a&&a.libId===it.id; }),

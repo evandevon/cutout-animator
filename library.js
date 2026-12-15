@@ -177,7 +177,7 @@ const Library=(()=>{
   const tabNames=()=>CATS; // backdrops have their own library (opened from the Backdrop tab), with no character tabs
   function render(){ const tabs=$('libTabs'),grid=$('libGrid'),back=cat==='Backdrops'; tabs.innerHTML=''; tabs.hidden=back;
     $('libTitle').textContent=back?(picking?'Choose a backdrop for the new scene':'Backdrop library'):'Library';
-    $('libHint').textContent=back?(picking?'Tap a backdrop for the new scene.':'Drag a backdrop onto the stage to use it in this scene.'):'Tap characters to add them to your cutouts (✓). Then drag them from your cutouts onto the stage.';
+    $('libHint').textContent=back?(picking?'Tap a backdrop for the new scene.':'Tap backdrops to add them to your backdrops (✓). Then drag them from the Backdrop tab onto the stage.'):'Tap characters to add them to your cutouts (✓). Then drag them from your cutouts onto the stage.';
     if(!back) for(const n of tabNames()){ const b=document.createElement('button'); b.textContent=n; b.className=n===cat?'on':''; b.setAttribute('aria-pressed',n===cat); b.onclick=()=>{ cat=n; render(); }; tabs.append(b); }
     grid.innerHTML=''; grid.scrollTop=0; grid.classList.toggle('backs',cat==='Backdrops'); if(cat==='Backdrops'){ backdrops(grid,render,picking); return; }
     let story=null;
