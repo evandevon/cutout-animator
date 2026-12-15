@@ -1007,7 +1007,7 @@ async function exportWebCodecs(scenes,total,audio,cw,ch,prog,Q){
     for(let i=0;i<N;i++){ checkCancel(); if(err) throw err; frameAt(c,scenes,i/fps,cw); const f=new VideoFrame(cn,{alpha:'discard',timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)}); enc.encode(f,{keyFrame:i%key===0}); f.close(); await drain(enc,4,()=>err); if(i%3===0) await yieldNow(); if(i%10===0) prog('Making video… '+Math.round(i/N*100)+'%',.05+.93*i/N); }
     await enc.flush(); if(err) throw err; if(got<N) throw new Error('Some frames were lost.');
   }finally{ try{ enc.close(); }catch(_){} }
-  mux.finalize(); window.__expStats={path:'webcodecs',frames:got,expected:N}; return {blob:new Blob([mux.target.buffer],{type:'video/mp4'}),ext:'mp4'};
+  mux.finalize(); window.__expStats={path:'fast ('+codec+', '+ac.mux+')',frames:got,expected:N}; return {blob:new Blob([mux.target.buffer],{type:'video/mp4'}),ext:'mp4'};
 }
 async function exportRealtime(scenes,total,audio,cw,ch,prog,Q){ // older browsers without the encoders: the only way is to play it through once, with this tab showing
   if(document.hidden) throw HIDDEN;
@@ -1020,7 +1020,7 @@ async function exportRealtime(scenes,total,audio,cw,ch,prog,Q){ // older browser
     await new Promise(r=>setTimeout(r,150));
   }catch(e){ try{ s.stop(); }catch(_){} mr.stop(); await done; st.getTracks().forEach(t=>t.stop()); throw e; }
   finally{ stop&&stop(); }
-  mr.stop(); await done; st.getTracks().forEach(t=>t.stop()); const base=type.split(';')[0]; window.__expStats={path:'realtime',gaps}; return {blob:new Blob(parts,{type:base}),ext:base==='video/mp4'?'mp4':'webm',jumpy:gaps>3};
+  mr.stop(); await done; st.getTracks().forEach(t=>t.stop()); const base=type.split(';')[0]; window.__expStats={path:'real-time ('+type+')',gaps}; return {blob:new Blob(parts,{type:base}),ext:base==='video/mp4'?'mp4':'webm',jumpy:gaps>3};
 }
 async function makeOne(scenes,total,cw,chh,prog,Q){ prog('Mixing sound…',.01); const audio=await mixAll(scenes,total); let r=null; try{ r=await exportWebCodecs(scenes,total,audio,cw,chh,prog,Q); }catch(e){ if(e===CANCEL) throw e; console.warn('fast export failed',e); }
   while(!r){ try{ r=await exportRealtime(scenes,total,audio,cw,chh,prog,Q); }catch(e){ if(e!==HIDDEN) throw e; prog('Paused. On this browser the video can only be made while this tab is showing. It will start again when you come back.',0); await new Promise(res=>{ let iv; const f=()=>{ if(!document.hidden||expCancel){ document.removeEventListener('visibilitychange',f); clearInterval(iv); res(); } }; iv=setInterval(f,500); document.addEventListener('visibilitychange',f); f(); }); checkCancel(); } }
@@ -1050,9 +1050,14 @@ async function runExport(){ const all=project.scenes.filter(inVideo),Q=QUAL[qual
     $('expNote').textContent=(one?fmt(expResults[0].dur)+' long, ':expResults.length+' videos, ')+(size/1048576).toFixed(1)+' MB, '+ext.toUpperCase()+'.'+(ext==='webm'?' This browser makes WebM, which plays in Chrome and most editors. Safari or Edge may give you MP4.':'')+(expResults.some(r=>r.jumpy)?' This computer struggled, so the movement may look jumpy. Try the Small quality.':'');
     /* iPads and iPhones: a web page can't put a file in Photos directly, and a download link just opens the video in
        Chrome. The share sheet can, with its Save Video option, so there the main button is Save to Photos. */
-    const files=expResults.map(r=>new File([r.blob],r.name,{type:r.blob.type})),canShare=!!(navigator.canShare&&navigator.canShare({files})),apple=APPLE_TOUCH&&canShare;
+    /* Chrome on iPad uses Apple's share sheet too, but may not offer canShare(): on an iPad, try sharing whenever share() exists. */
+    const files=expResults.map(r=>new File([r.blob],r.name,{type:r.blob.type}));
+    let canShare=false; try{ canShare=navigator.canShare?navigator.canShare({files}):(APPLE_TOUCH&&!!navigator.share); }catch(_){ canShare=APPLE_TOUCH&&!!navigator.share; } const apple=APPLE_TOUCH&&canShare;
+    { const S=window.__expStats||{},ua=navigator.userAgent,br=/CriOS/.test(ua)?'Chrome (iPad)':/EdgiOS|Edg\//.test(ua)?'Edge':/FxiOS|Firefox/.test(ua)?'Firefox':/Chrome/.test(ua)?'Chrome':/Safari/.test(ua)?'Safari':'browser';
+      $('expTech').textContent=`${br}${APPLE_TOUCH?' on iPad/iPhone':''} · made with the ${S.path||'?'} encoder · share menu ${canShare?'available':'not available'} · v${window.APP_VERSION||''}`; }
     const sh=$('expShare'); sh.hidden=!canShare; sh.classList.toggle('primary',apple); sh.textContent=apple?(one?'📷 Save to Photos':'📷 Save all to Photos'):'Share';
-    sh.onclick=async()=>{ if(apple) toast('Choose “Save Video” to put it in Photos.',4000); try{ await navigator.share({files}); }catch(e){ if(e&&e.name!=='AbortError') toast('Could not open the share menu. Try Download instead.',4000); } };
+    sh.onclick=async()=>{ if(apple) toast('Choose “Save Video” to put it in Photos.',4000); try{ await navigator.share({files}); }catch(e){ if(e&&e.name==='AbortError') return; console.warn(e);
+        if(APPLE_TOUCH){ dl.hidden=!one; $('expZip').hidden=one; toast("This browser couldn't open the share menu"+(e&&e.name?' ('+e.name+')':'')+'. Use Download instead, or make the video in Safari.',7000); } else toast('Could not open the share menu. Try Download instead.',4000); } };
     if(apple){ dl.hidden=true; $('expZip').hidden=true; list.querySelectorAll('a.btn').forEach((a,i)=>{ const b=document.createElement('button'); b.textContent='📷 Save'; b.onclick=()=>navigator.share({files:[files[i]]}).catch(()=>{}); a.replaceWith(b); }); }
     $('expRun').hidden=true; $('expDone').hidden=false; }
   catch(e){ $('exportDlg').close(); if(e!==CANCEL){ console.error(e); toast('The video could not be made: '+(e.message||e),8000); } }
