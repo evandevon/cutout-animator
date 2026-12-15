@@ -46,7 +46,51 @@ function drawer(k){ const b=document.body; if(!k||b.dataset.drawer===k){ delete 
 let saveT,thumbT;
 function dirty(){ clearTimeout(saveT); saveT=setTimeout(autosave,1200); clearTimeout(thumbT); thumbT=setTimeout(renderScenes,250); }
 const DB=()=>new Promise((res,rej)=>{ const r=indexedDB.open('cutout-animator',1); r.onupgradeneeded=()=>r.result.createObjectStore('kv'); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); });
-async function autosave(){ if(mode!=='setup') return dirty(); try{ const d=await DB(); await new Promise((res,rej)=>{ const t=d.transaction('kv','readwrite'); t.objectStore('kv').put({...project,assets:cleanAssets(project.assets),savedAt:Date.now(),curId},'auto'); t.oncomplete=res; t.onerror=()=>rej(t.error); }); d.close(); }catch(e){ console.warn('autosave',e); } }
+/* ---------- My projects: every project lives in this browser's storage ----------
+   'p:<pid>' holds a whole project (pictures and sounds included), 'm:<pid>' a small summary for the list (name, when,
+   a little picture), and 'last' which one was open. Backups (.cutz files) are still the way to keep work safe or move it
+   to another device. An empty new project isn't stored until something is added to it. */
+const kv=async(fn,mode='readonly')=>{ const d=await DB(); try{ return await new Promise((res,rej)=>{ const t=d.transaction('kv',mode),st=t.objectStore('kv'); let out; const r=fn(st); if(r) r.onsuccess=()=>{ out=r.result; }; t.oncomplete=()=>res(out); t.onerror=()=>rej(t.error); t.onabort=()=>rej(t.error); }); } finally{ d.close(); } };
+const newPid=()=>'P'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const hasStuff=p=>!!(p.cast?.length||p.pads?.length||p.backdrops?.length||p.scenes?.some(s=>s.take||s.items?.length||s.backdrop?.type==='asset'));
+async function listProjects(){ try{ const keys=await kv(st=>st.getAllKeys()),ms=[]; for(const k of keys||[]) if(String(k).startsWith('m:')){ const m=await kv(st=>st.get(k)); if(m) ms.push(m); } return ms.sort((a,b)=>(b.savedAt||0)-(a.savedAt||0)); }catch(e){ console.warn(e); return []; } }
+async function loadStored(pid){ try{ return await kv(st=>st.get('p:'+pid)); }catch(_){ return null; } }
+function projThumb(p){ try{ const s=p.scenes.find(x=>x.items?.length||x.backdrop?.type==='asset')||p.scenes[0],c=document.createElement('canvas'); c.width=240; c.height=135; drawThumb(c,s); return c.toDataURL('image/jpeg',.7); }catch(_){ return ''; } }
+let stored=new Set(); // project ids known to be in storage
+async function autosave(){ if(mode!=='setup') return dirty(); if(!project.pid) project.pid=newPid(); const pid=project.pid; if(!stored.has(pid)&&!hasStuff(project)) return;
+  try{ const now=Date.now(),meta={pid,name:project.name,savedAt:now,scenes:project.scenes.length,thumb:projThumb(project)};
+    await kv(st=>{ st.put({...project,assets:cleanAssets(project.assets),savedAt:now,curId},'p:'+pid); st.put(meta,'m:'+pid); st.put(pid,'last'); },'readwrite'); stored.add(pid); }
+  catch(e){ console.warn('autosave',e); if(e&&/quota/i.test(e.name+e.message)) toast('This iPad is running out of space for projects. Back up and delete some old ones in 📁 My projects.',8000); } }
+/* Switch projects: the one open now is saved first, then the other is read in (pictures and sounds checked as on Carry on). */
+async function openStored(pid){ if(mode!=='setup') return false; if(project.pid===pid) return true; toast('Opening…',60000);
+  await autosave(); const p=await loadStored(pid); if(!p){ toast("That project couldn't be found.",3000); return false; }
+  const missing=await settleBlobs(p); await adopt(p); stored.add(pid); undoStack=[]; redoStack=[]; undoBtns(); refreshAll(); renderScenes(); $('toast').hidden=true;
+  try{ await kv(st=>st.put(pid,'last'),'readwrite'); }catch(_){}
+  if(missing) toast(missing+(missing>1?' pictures or sounds':' picture or sound')+" couldn't be loaded. Reload the page to try again.",6000); else toast('Opened “'+project.name+'”',1800); return true; }
+async function newStoredProject(){ await autosave(); await adopt(newProject()); undoStack=[]; redoStack=[]; undoBtns(); refreshAll(); renderScenes(); toast('New project started. Give it a name at the top.',2500); }
+const ago=t=>{ if(!t) return ''; const d=new Date(t),now=new Date(),same=d.toDateString()===now.toDateString(),y=new Date(now-864e5).toDateString()===d.toDateString(),tm=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}); return same?'Today '+tm:y?'Yesterday '+tm:d.toLocaleDateString([],{day:'numeric',month:'short',year:d.getFullYear()===now.getFullYear()?undefined:'numeric'}); };
+async function showProjects(){ await autosave(); const list=await listProjects(),box=$('projList'); box.innerHTML='';
+  if(!list.length){ const p=document.createElement('p'); p.className='hint'; p.textContent='No saved projects yet. Your project is kept here as soon as you add something to it.'; box.append(p); }
+  for(const m of list){ const c=document.createElement('div'),cur=m.pid===project.pid; c.className='projCard btn'+(cur?' cur':''); c.tabIndex=0; c.setAttribute('role','button'); c.setAttribute('aria-label','Open '+m.name);
+    if(m.thumb){ const im=new Image(); im.src=m.thumb; im.alt=''; c.append(im); } else { const d=document.createElement('div'); d.className='noPic'; d.textContent='🎬'; c.append(d); }
+    const b=document.createElement('b'); b.textContent=m.name||'Untitled'; const sm=document.createElement('small'); sm.textContent=ago(m.savedAt)+(m.scenes?' · '+m.scenes+' scene'+(m.scenes>1?'s':''):''); c.append(b,sm);
+    if(cur){ const n=document.createElement('span'); n.className='now'; n.textContent='Open now'; c.append(n); }
+    const more=document.createElement('button'); more.className='projMore'; more.textContent='⋯'; more.setAttribute('aria-label','More for '+m.name); more.onclick=e=>{ e.stopPropagation(); projMenu(m); }; c.append(more);
+    const go=async()=>{ if(cur){ $('projDlg').close(); return; } $('projDlg').close(); await openStored(m.pid); };
+    c.onclick=go; c.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go(); } }; box.append(c); }
+  if(!$('projDlg').open) $('projDlg').showModal(); }
+async function projMenu(m){ const v=await ask(m.name||'Project',ago(m.savedAt),[['✏️ Rename','ren'],['⧉ Make a copy','copy'],['💾 Backup project','backup','primary'],['🗑 Delete','del','danger'],['Cancel',null]]);
+  if(v==='ren'){ const inp=$('askInput'); inp.maxLength=60; const n=await ask('Rename project','',[['Cancel',null],['OK','__input','primary']],m.name||''); if(!n||!n.trim()) return showProjects();
+    if(m.pid===project.pid){ project.name=n.trim(); $('projName').value=project.name; await autosave(); } else { const p=await loadStored(m.pid); if(p){ p.name=n.trim(); await kv(st=>{ st.put(p,'p:'+m.pid); st.put({...m,name:p.name},'m:'+m.pid); },'readwrite'); } } return showProjects(); }
+  if(v==='copy'){ if(m.pid===project.pid) await autosave(); const p=await loadStored(m.pid); if(!p) return; const pid=newPid(),name=(p.name||'Project')+' (copy)'; p.pid=pid; p.name=name;
+    await kv(st=>{ st.put(p,'p:'+pid); st.put({...m,pid,name,savedAt:Date.now()},'m:'+pid); },'readwrite'); stored.add(pid); toast('Copy made: '+name,2500); return showProjects(); }
+  if(v==='backup'){ $('projDlg').close(); if(await openStored(m.pid)) saveProject(); return; }
+  if(v==='del'){ const ok=await ask('Delete “'+(m.name||'this project')+'”?','It will be gone from this device for good, unless you have a backup file of it.',[['Cancel',null],['Delete',1,'danger']]); if(!ok) return showProjects();
+    await deleteStored(m.pid); if(m.pid===project.pid){ const rest=await listProjects(); if(rest.length) await openStored(rest[0].pid); else { await adopt(newProject()); refreshAll(); renderScenes(); } } toast('Deleted.',1500); return showProjects(); }
+  return showProjects(); }
+async function deleteStored(pid){ await kv(st=>{ st.delete('p:'+pid); st.delete('m:'+pid); },'readwrite'); stored.delete(pid); }
+/* The one project kept before there was a list: move it in. */
+async function migrateOld(){ try{ const old=await kv(st=>st.get('auto')); if(!old) return; if(hasStuff(old)){ old.pid=old.pid||newPid(); const meta={pid:old.pid,name:old.name,savedAt:old.savedAt||Date.now(),scenes:old.scenes.length,thumb:''}; await kv(st=>{ st.put(old,'p:'+old.pid); st.put(meta,'m:'+old.pid); st.put(old.pid,'last'); st.delete('auto'); },'readwrite'); } else await kv(st=>st.delete('auto'),'readwrite'); }catch(e){ console.warn('migrate',e); } }
 /* Assets carry page-only extras (like __u, a blob: link that dies on reload); keep those out of saves. */
 const cleanAssets=A=>Object.fromEntries(Object.entries(A).map(([k,a])=>[k,Object.fromEntries(Object.entries(a).filter(([f])=>!f.startsWith('__')))]));
 /* Safari sometimes hands back pictures and sounds from its storage that can't be read yet, just after the page opens
@@ -55,10 +99,10 @@ const cleanAssets=A=>Object.fromEntries(Object.entries(A).map(([k,a])=>[k,Object
 async function settleBlobs(p){ const bad=()=>Object.values(p.assets||{}).filter(a=>a.blob&&!a.__ok);
   const readAll=async list=>{ for(const a of list){ for(let t=0;t<3&&!a.__ok;t++){ try{ const buf=await a.blob.arrayBuffer(); if(!buf.byteLength) throw 0; a.blob=new Blob([buf],{type:a.blob.type}); a.__ok=1; }catch(_){ await new Promise(r=>setTimeout(r,150*(t+1))); } } } };
   await readAll(bad());
-  for(let round=0;round<2&&bad().length;round++){ await new Promise(r=>setTimeout(r,400)); const again=await loadAuto(); if(!again||!again.assets) break;
+  for(let round=0;round<2&&bad().length;round++){ await new Promise(r=>setTimeout(r,400)); const again=await loadAuto(p.pid); if(!again||!again.assets) break;
     for(const a of bad()){ const b=again.assets[a.id]; if(b&&b.blob) a.blob=b.blob; } await readAll(bad()); }
   const left=bad().length; for(const a of Object.values(p.assets||{})) delete a.__ok; return left; }
-async function loadAuto(){ try{ const d=await DB(); const v=await new Promise((res,rej)=>{ const q=d.transaction('kv').objectStore('kv').get('auto'); q.onsuccess=()=>res(q.result); q.onerror=()=>rej(q.error); }); d.close(); return v; }catch(_){ return null; } }
+async function loadAuto(pid){ return pid?loadStored(pid):null; }
 
 /* ---------- assets ---------- */
 /* Pictures load reliably: Safari's image decode() sometimes fails for no reason (more often with many pictures at once,
@@ -935,10 +979,10 @@ async function saveProject(){ if(!await needName('save it')) return; toast('Savi
   /* iPads and iPhones: a download link is ignored by Chrome, and Safari tucks it away in Files › Downloads. The share menu's
      Save to Files lets you pick the folder. It needs a fresh tap (packing the project can take a while), hence the button. */
   if(APPLE_TOUCH){ const f=new File([blob],name,{type:'application/zip'}),share=!!(navigator.canShare&&navigator.canShare({files:[f]}));
-    const v=await ask('Your project is ready',share?'Tap Save to Files, then choose a folder (On My iPad, iCloud Drive or Google Drive). To keep editing later, open ☰ › Open a project file and pick it.':'Tap Download. It goes to the Files app, in Downloads. To keep editing later, open ☰ › Open a project file and pick it.',[['Cancel',null],[share?'📁 Save to Files':'Download','go','primary']]);
-    if(!v) return; if(share){ try{ await navigator.share({files:[f]}); toast('Project saved. Open it here any time to keep editing.'); return; }catch(e){ if(e&&e.name==='AbortError') return; } }
-    saveDownload(blob,name); toast('Project saved to Files › Downloads.',5000); return; }
-  saveDownload(blob,name); toast('Project saved to your downloads. Open it here any time to keep editing.'); }
+    const v=await ask('Your backup is ready',share?'Tap Save to Files, then choose a folder (On My iPad, iCloud Drive or Google Drive). To bring it back later (or onto another iPad), open 📁 My projects › Open a backup file.':'Tap Download. It goes to the Files app, in Downloads. To bring it back later (or onto another iPad), open 📁 My projects › Open a backup file.',[['Cancel',null],[share?'📁 Save to Files':'Download','go','primary']]);
+    if(!v) return; if(share){ try{ await navigator.share({files:[f]}); toast('Backup saved.'); return; }catch(e){ if(e&&e.name==='AbortError') return; } }
+    saveDownload(blob,name); toast('Backup saved to Files › Downloads.',5000); return; }
+  saveDownload(blob,name); toast('Backup saved to your downloads. Open it with 📁 My projects › Open a backup file.'); }
 /* Opening a project: each step has its own message, so "not a project" only shows when the file really isn't one.
    iPads often hand over a file from iCloud or Google Drive before it has finished downloading, or say it can't be read
    the first time, so reading is retried. A missing picture or sound inside is skipped rather than refusing the project. */
@@ -952,7 +996,7 @@ async function openProject(file){ toast('Opening '+file.name+'…',60000); let s
     const p=JSON.parse(await pj.async('string')); if(p.app&&p.app!=='cutout-animator') throw new Error('other app'); if(!Array.isArray(p.scenes)||!p.scenes.length) throw new Error('no scenes');
     stage='assets'; const metas=p.assets||{}; p.assets={}; let lost=0;
     for(const id in metas){ const m=metas[id],f=m&&m.file&&z.file(m.file); if(!f){ lost++; continue; } try{ const b=await f.async('arraybuffer'); p.assets[id]={...m,blob:new Blob([b],{type:m.type||''})}; }catch(e){ console.warn(e); lost++; } }
-    stage='adopt'; p.cast=p.cast||[]; p.backdrops=p.backdrops||[];
+    stage='adopt'; p.cast=p.cast||[]; p.backdrops=p.backdrops||[]; await autosave(); p.pid=newPid(); // a backup comes in as its own project in My projects
     await adopt(p); undoStack=[]; redoStack=[]; refreshAll(); renderScenes(); dirty();
     toast(lost?`Opened ${p.name}, but ${lost} picture${lost>1?'s or sounds':' or sound'} inside it couldn't be read.`:'Opened '+p.name,lost?6000:2500); }
   catch(e){ console.warn('Open project failed at',stage,e);
@@ -1242,12 +1286,13 @@ function wire(){
   document.querySelector('.railUndo').onclick=undo; document.querySelector('.railRedo').onclick=redo;
   document.querySelectorAll('#rail [data-open]').forEach(x=>x.onclick=()=>drawer(x.dataset.open));
   $('scrim').onpointerdown=e=>{ e.preventDefault(); drawer(null); }; document.querySelectorAll('.drawerX').forEach(x=>x.onclick=()=>drawer(null));
-  $('newBtn').onclick=async()=>{ $('menuDlg').close(); if(!await ask('Start a new project?','Anything you have not saved as a project file will be lost.',[['Cancel',null],['Start new',1,'danger']])) return; await adopt(newProject()); undoStack=[]; redoStack=[]; refreshAll(); autosave(); };
-  $('saveBtn').onclick=saveProject; $('openBtn').onclick=()=>{ $('menuDlg').close(); $('openInput').click(); }; $('openInput').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f) openProject(f); };
+  $('newBtn').onclick=async()=>{ $('projDlg').close(); await newStoredProject(); };
+  $('projBtn').onclick=()=>{ if(mode==='setup') showProjects(); }; $('menuProj').onclick=()=>{ $('menuDlg').close(); showProjects(); }; $('projClose').onclick=()=>$('projDlg').close();
+  $('saveBtn').onclick=saveProject; $('openBtn').onclick=()=>{ $('projDlg').close(); $('openInput').click(); }; $('openInput').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f) openProject(f); };
   $('scriptView').onclick=()=>$('scriptView').hidden=true; $('tplBtn').onclick=()=>{ $('menuDlg').close(); Template.open(); }; $('menuBtn').onclick=()=>$('menuDlg').showModal(); $('menuClose').onclick=()=>$('menuDlg').close(); $('helpBtn').onclick=()=>{ $('menuDlg').close(); $('helpDlg').showModal(); }; $('helpClose').onclick=()=>$('helpDlg').close();
   $('exportBtn').onclick=async()=>{ const ss=project.scenes.filter(inVideo); if(!ss.length){ toast('Record a scene first.'); return; } if(!await needName('make the video')) return; const skipped=project.scenes.length-ss.length; $('expInfo').textContent=`${ss.length} scene${ss.length>1?'s':''}, ${fmt(ss.reduce((a,s)=>a+clipOf(s).len,0))} long.`+(skipped?` ${skipped} scene${skipped>1?'s have':' has'} no recording (or one too short to see) and will be skipped.`:''); $('expKindWrap').hidden=ss.length<2;
     { const fast=typeof VideoEncoder!=='undefined'&&typeof AudioEncoder!=='undefined',len=ss.reduce((a,s)=>a+clipOf(s).len,0),crios=/CriOS/.test(navigator.userAgent); $('expSlow').hidden=fast;
-      $('expSlow').textContent=`⏱ This browser has to record the video while it plays, so making it takes about as long as the story (${fmt(len)}), and the screen must stay on this page.`+(APPLE_TOUCH?(crios?' Safari on this iPad makes videos much faster: use 💾 Save project here, then open the site in Safari and use ☰ › Open a project file.':' Updating the iPad makes video-making much faster.'):' Chrome, Edge or Safari make videos much faster.'); }
+      $('expSlow').textContent=`⏱ This browser has to record the video while it plays, so making it takes about as long as the story (${fmt(len)}), and the screen must stay on this page.`+(APPLE_TOUCH?(crios?' Safari on this iPad makes videos much faster: use 💾 Backup project here, then open the site in Safari and use 📁 My projects › Open a backup file.':' Updating the iPad makes video-making much faster.'):' Chrome, Edge or Safari make videos much faster.'); }
     renderQual(ss.reduce((a,s)=>a+clipOf(s).len,0)); document.querySelector('input[name=expKind][value=all]').checked=true; $('expSetup').hidden=false; $('expRun').hidden=true; $('expDone').hidden=true; $('exportDlg').showModal(); expRel=quiet(); };
   $('exportDlg').addEventListener('close',()=>{ if(expRel){ expRel(); expRel=null; } });
   $('expCancelRun').onclick=()=>{ expCancel=true; $('expCancelRun').disabled=true; $('expStatus').textContent='Stopping…'; }; $('exportDlg').addEventListener('cancel',e=>{ if(!$('expRun').hidden) e.preventDefault(); }); $('expZip').onclick=downloadZip;
@@ -1278,11 +1323,9 @@ function wire(){
 (async()=>{
   project=newProject(); curId=project.scenes[0].id; wire(); resize(); refreshAll(); rafId=requestAnimationFrame(tick); micInit();
   window.CutoutApp={get project(){ return project; },get mode(){ return mode; },get playing(){ return playing&&{id:playing.scene.id,t:playing.t,ended:playing.ended}; },get queue(){ return playQueue.length; },poseAt,mats:(s,f,t,a)=>sceneMats(s,f,t,a),selName:()=>sel()&&nameOf(sel()),select:i=>{ selId=cur().items[i].id; updateItemBar(); },livePose:id=>{ const p=live.get(id); return p&&{x:Math.round(p.x),y:Math.round(p.y)}; }};
-  const saved=await loadAuto();
-  if(saved&&(saved.cast?.length||saved.pads?.length||saved.scenes?.some(s=>s.take||s.items?.length))){
-    const when=saved.savedAt?new Date(saved.savedAt).toLocaleString():'earlier';
-    const v=await ask('Carry on with “'+saved.name+'”?','Last worked on '+when+'. Starting new clears it from this device.',[['Start new',0],['Carry on',1,'primary']]);
-    if(v){ toast('Opening your project…',60000); const missing=await settleBlobs(saved); await adopt(saved); refreshAll(); renderScenes(); $('toast').hidden=true; if(missing) toast(missing+(missing>1?' pictures or sounds':' picture or sound')+" couldn't be loaded. Reload the page to try again.",6000); } else autosave();
-  }
+  /* On opening: shared iPads have several children's projects, so show the list to pick from (or start a new one). */
+  try{ navigator.storage&&navigator.storage.persist&&navigator.storage.persist(); }catch(_){} // ask the browser not to clear projects when space is short
+  await migrateOld(); project.pid=newPid(); const list=await listProjects(); list.forEach(m=>stored.add(m.pid));
+  if(list.length) showProjects();
 })();
 })();

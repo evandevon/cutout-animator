@@ -5,22 +5,23 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Cutout Animator</title>
-<link rel="stylesheet" href="style.css?v=1.18">
+<link rel="stylesheet" href="style.css?v=1.19">
 <script>/* Version check: iPads can hold on to old copies of the app, even after a refresh. If the site has a newer version
    than this page, load the page again with the new number so every file comes fresh. Once per version, so it can't loop. */
-window.APP_VERSION='1.18';
+window.APP_VERSION='1.19';
 fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{ if(j.v&&j.v!==window.APP_VERSION){ const k='ca-reload-'+j.v; try{ if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,'1'); }catch(_){ return; } const u=new URL(location.href); u.searchParams.set('v',j.v); location.replace(u); } }).catch(()=>{});
 </script>
 </head>
 <body>
 <header id="top">
   <h1><span aria-hidden="true">✂︎</span> Cutout Animator</h1>
-  <span id="ver" title="Version">v1.18</span>
+  <span id="ver" title="Version">v1.19</span>
   <input id="projName" aria-label="Project name" value="My animation" maxlength="60">
   <div class="spacer"></div>
   <button id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
   <button id="redoBtn" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
-  <button id="saveBtn" aria-label="Save project" title="Save a project file you can keep editing">💾<span class="lab2"> Save project</span></button>
+  <button id="projBtn" aria-label="My projects" title="Your projects on this device: open, rename, copy, back up or delete">📁<span class="lab2"> My projects</span></button>
+  <button id="saveBtn" aria-label="Backup project" title="Save a backup file of this project (.cutz) to keep it safe or move it to another device">💾<span class="lab2"> Backup project</span></button>
   <button id="exportBtn" class="primary" aria-label="Make video">🎬<span class="lab2"> Make video</span></button>
   <button id="menuBtn" aria-label="More options">☰</button>
   <input type="file" id="openInput" hidden>
@@ -274,8 +275,7 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
 <dialog id="menuDlg">
   <div class="dlgHead stickyHead"><h2>More options</h2><div class="spacer"></div><button id="menuClose" class="xBtn" aria-label="Close" title="Close">✕</button></div>
   <div class="menuBtns">
-    <button id="newBtn">📄 New project</button>
-    <button id="openBtn">📂 Open a project file</button>
+    <button id="menuProj">📁 My projects</button>
     <button id="helpBtn">❓ How it works</button>
     <button id="tplBtn">🗂 Add filled-in templates</button>
     <a class="btn" href="templates/cutout-template-A4.pdf" download>🖨 Print a scene template</a>
@@ -289,6 +289,13 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
     <h3>Settings</h3>
     <button id="fsBtn">⛶ Full screen</button>
   </div>
+</dialog>
+
+<dialog id="projDlg">
+  <div class="dlgHead stickyHead"><h2>📁 My projects</h2><div class="spacer"></div><button id="projClose" class="xBtn" aria-label="Close" title="Close">✕</button></div>
+  <div class="projTop"><button id="newBtn" class="primary">＋ New project</button><button id="openBtn">📂 Open a backup file (.cutz)</button></div>
+  <p class="hint">Projects are kept in this browser on this device, and save as you work. Tap one to open it, or ⋯ to rename, copy, back up or delete it. Back up projects you care about: a backup file is safe if the browser is cleared, and can be opened on another device.</p>
+  <div id="projList"></div>
 </dialog>
 
 <dialog id="bdDlg">
@@ -345,6 +352,9 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
   <p>The weather buttons under the stage (🌧 Rain, ❄️ Snow, 🫧 Bubbles, 🍂 Leaves, ✨ Sparkles, 🌸 Petals) drift in front of everything. Before recording, tap one to start the scene with it. While recording, tap to start or stop it as part of the performance, and it's in the video just as you performed it. On small screens they appear once recording starts.</p>
   <h3>Day, night and the sea</h3>
   <p>While setting up a scene, slide ☀️ on the left of the stage down to move the sun across the sky to sunset, dusk and night. Mark a cutout as 💡 <b>Light</b> (a torch, lantern, candle or street lamp) and it lights up the dark around it; stick it to a character to carry it, or pin it in place. Slide 🌊 on the right up to add water: everything below the line is gently tinted and rippled, so a boat sits in the sea and a fish swims under it. Slide it all the way down for no sea. The dashed blue line only shows while setting up.</p>
+  <h3>My projects and backups</h3>
+  <p><b>📁 My projects</b> lists every project made in this browser on this device, newest first. Work saves by itself as you go. Tap a project to open it, or ⋯ to rename it, make a copy, back it up or delete it. ＋ New project starts a fresh one without losing the others. When the app opens, the list shows so each child can find their own project.</p>
+  <p><b>💾 Backup project</b> saves a .cutz file of the open project (on an iPad, choose Save to Files). Keep backups of work that matters: projects in the list are lost if the browser's data is cleared, and a backup can be opened on another device with 📁 My projects › Open a backup file.</p>
   <h3>Shadow puppets</h3>
   <p>🎭 <b>Shadow puppets</b>, next to Preview, turns this scene into a lamp-lit paper screen. The cutouts become shadows and the backdrop becomes scenery. Black and coloured parts stay shadow, and white parts inside a cutout let the light through, so draw eyes, patterns and details in white (or leave them as white paper inside a black outline). Colour a character in if you want a solid shadow. New scenes follow the scene you're on. When a scene is shadow puppets, the button says 🖐 <b>Stick puppets</b>: tap it to switch back to colour.</p>
   <h3>Shadows and wobble</h3>
@@ -361,17 +371,17 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
 </dialog>
 
 <div id="toast" role="status" hidden></div>
-<script src="vendor/jszip.js?v=1.18"></script>
-<script src="vendor/mp4-muxer.js?v=1.18"></script>
-<script src="vendor/pdf/pdf.min.js?v=1.18"></script>
-<script src="picture.js?v=1.18"></script>
-<script src="audio.js?v=1.18"></script>
-<script src="cut.js?v=1.18"></script>
-<script src="library/story-art.js?v=1.18"></script>
-<script src="library.js?v=1.18"></script>
-<script src="template.js?v=1.18"></script>
-<script src="weather.js?v=1.18"></script>
-<script src="stagefx.js?v=1.18"></script>
-<script src="app.js?v=1.18"></script>
+<script src="vendor/jszip.js?v=1.19"></script>
+<script src="vendor/mp4-muxer.js?v=1.19"></script>
+<script src="vendor/pdf/pdf.min.js?v=1.19"></script>
+<script src="picture.js?v=1.19"></script>
+<script src="audio.js?v=1.19"></script>
+<script src="cut.js?v=1.19"></script>
+<script src="library/story-art.js?v=1.19"></script>
+<script src="library.js?v=1.19"></script>
+<script src="template.js?v=1.19"></script>
+<script src="weather.js?v=1.19"></script>
+<script src="stagefx.js?v=1.19"></script>
+<script src="app.js?v=1.19"></script>
 </body>
 </html>
