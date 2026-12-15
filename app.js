@@ -699,20 +699,24 @@ function tick(now){
 let lastPtr='mouse'; document.addEventListener('pointerdown',e=>{ lastPtr=e.pointerType||'mouse'; },true);
 const realRightClick=e=>(e.pointerType||lastPtr)==='mouse';
 /* Drag a thumbnail onto the stage to use it. Tapping does nothing but say so: cutouts and backdrops only change on purpose.
-   Mouse: press and move. Touch: rest a finger on it for a moment (it lifts), then slide it to the stage; a quick swipe
-   still scrolls the list. Holding still a bit longer opens the hold menu (Edit/Delete) as before. A keyboard (Enter) still adds. */
+   Mouse: press and move. Touch: slide it sideways towards the stage and it comes straight away, while up and down still scrolls the list. (Where the stage is above or below, as on a phone, rest a finger on it a moment first.) Holding still opens the hold menu (Edit/Delete) as before. A keyboard (Enter) still adds. */
 function dragToStage(el,drop,ok=()=>mode==='setup'){ let st=null;
   const end=()=>{ if(!st) return; clearTimeout(st.lift); el.classList.remove('lifted'); if(st.g) st.g.remove(); document.body.classList.remove('dragOut'); $('stageWrap').classList.remove('dropOk'); const d=el.closest('dialog'); if(d) d.classList.remove('dragging'); st=null; };
   const over=e=>{ const r=cv.getBoundingClientRect(); return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom; };
-  const begin=e=>{ st.drag=true; el.classList.remove('lifted'); clearTimeout(st.lift); const d=el.closest('dialog'); if(d) d.classList.add('dragging'); document.body.classList.add('dragOut');
+  const begin=e=>{ st.drag=true; try{ el.setPointerCapture(st.id); }catch(_){} el.classList.remove('lifted'); clearTimeout(st.lift); const d=el.closest('dialog'); if(d) d.classList.add('dragging'); document.body.classList.add('dragOut');
     const src=el.querySelector('img,canvas'),g=document.createElement('div'); g.className='dragGhost'; if(src&&src.tagName==='IMG'){ const i=new Image(); i.src=src.currentSrc||src.src; g.append(i); } else if(src){ const c=document.createElement('canvas'); c.width=src.width; c.height=src.height; c.getContext('2d').drawImage(src,0,0); g.append(c); }
     (d||document.body).append(g); st.g=g; };
   const move=e=>{ if(!st||e.pointerId!==st.id) return; const dx=e.clientX-st.x,dy=e.clientY-st.y;
-    if(!st.drag){ if(Math.hypot(dx,dy)<(st.touch?10:6)) return; if(st.touch&&!st.lifted){ end(); return; } begin(e); } // a touch that moves before it lifts is a scroll
+    if(!st.drag){ if(Math.hypot(dx,dy)<(st.touch?8:6)) return;
+      if(st.touch&&!st.lifted){ // no waiting when the stage is off to the side: sideways is a drag, up and down scrolls the list
+        if(!(st.side&&Math.abs(dx)>Math.abs(dy)*1.2&&Math.sign(dx)===st.side)){ end(); return; } }
+      begin(e); }
     st.g.style.transform=`translate(${e.clientX}px,${e.clientY}px)`; $('stageWrap').classList.toggle('dropOk',over(e)); };
   el.addEventListener('pointerdown',e=>{ if(e.button>0||!ok()) return; end(); st={id:e.pointerId,x:e.clientX,y:e.clientY,touch:e.pointerType!=='mouse',lifted:false,drag:false};
+    { const r=cv.getBoundingClientRect(),b=el.getBoundingClientRect(),dx=(r.left+r.right)/2-(b.left+b.right)/2,dy=(r.top+r.bottom)/2-(b.top+b.bottom)/2; st.side=Math.abs(dx)>Math.abs(dy)?Math.sign(dx):0; }
     if(st.touch) st.lift=setTimeout(()=>{ if(st&&!st.drag){ st.lifted=true; el.classList.add('lifted'); try{ el.setPointerCapture(st.id); }catch(_){} } },170); else try{ el.setPointerCapture(e.pointerId); }catch(_){} });
-  el.addEventListener('touchmove',e=>{ if(st&&(st.lifted||st.drag)) e.preventDefault(); },{passive:false}); // a lifted thumbnail moves, the list doesn't scroll
+  el.addEventListener('touchmove',e=>{ if(!st) return; if(st.lifted||st.drag){ e.preventDefault(); return; }
+    if(st.side){ const t=e.touches[0],dx=t.clientX-st.x,dy=t.clientY-st.y; if(Math.abs(dx)>Math.abs(dy)*1.2&&Math.sign(dx)===st.side) e.preventDefault(); } },{passive:false}); // sideways towards the stage: don't let the page pan // a lifted thumbnail moves, the list doesn't scroll
   el.addEventListener('pointermove',move);
   el.addEventListener('pointerup',e=>{ if(!st||e.pointerId!==st.id) return; const was=st; if(was.drag&&over(e)){ const [x,y]=world(e); end(); drop(x,y); } else { end(); if(!was.drag&&!(Date.now()-(el.__held||0)<1200)) toast('Drag it onto the stage to use it.',1600); } });
   el.addEventListener('pointercancel',end);
