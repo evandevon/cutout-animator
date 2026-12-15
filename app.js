@@ -1081,14 +1081,14 @@ async function makeOne(scenes,total,cw,chh,prog,Q){ prog('Mixing sound…',.01);
   return r; }
 /* Quality presets. Cutout animation is mostly still pictures, so it needs far less data than camera video:
    24 frames a second looks just as smooth for paper puppets, and the bitrates below keep files small. */
-const QUAL={
-  small:{label:'Small',hint:'720p, 15 frames a second. Best for sharing, email and Seesaw/Teams.',w:1280,fps:15,vb:6e5,ab:96000}, // paper puppets look fine at 15: about half the size of 24
-  standard:{label:'Standard',hint:'1080p. Sharp on the big screen.',w:1920,fps:24,vb:2.6e6,ab:128000},
-  best:{label:'Best',hint:'1080p, 30 frames a second. Biggest file.',w:1920,fps:30,vb:5e6,ab:160000}};
+const QUAL={ // all at 15 frames a second (suits paper puppets). Medium keeps a 3-minute story under 25 MB, even at full rate.
+  small:{label:'Small',hint:'480p. Smallest file, for phones and email.',w:854,fps:15,vb:4e5,ab:64000},
+  standard:{label:'Medium',hint:'720p. Good everywhere: sharing, Seesaw/Teams and the projector. A 3-minute story stays under 25 MB.',w:1280,fps:15,vb:8e5,ab:96000},
+  best:{label:'Large',hint:'1080p. Sharpest on a big screen. Bigger file.',w:1920,fps:15,vb:1.5e6,ab:128000}};
 const qualPick=()=>{ const k=(document.querySelector('input[name=expQ]:checked')||{}).value; return QUAL[k]?k:'standard'; };
 const estMB=(q,sec)=>sec*(q.vb+q.ab)/8/1048576*1.03+.05;
-function renderQual(total){ const box=$('expQual'); let saved='standard'; try{ saved=localStorage.getItem('ca-expq')||saved; }catch(_){} if(!QUAL[saved]) saved='standard'; box.innerHTML='';
-  for(const [k,q] of Object.entries(QUAL)){ const l=document.createElement('label'),r=document.createElement('input'); r.type='radio'; r.name='expQ'; r.value=k; r.checked=k===saved; r.onchange=()=>{ try{ localStorage.setItem('ca-expq',k); }catch(_){} };
+function renderQual(total){ const box=$('expQual'); let saved='standard'; try{ saved=localStorage.getItem('ca-expq2')||saved; }catch(_){} if(!QUAL[saved]) saved='standard'; box.innerHTML='';
+  for(const [k,q] of Object.entries(QUAL)){ const l=document.createElement('label'),r=document.createElement('input'); r.type='radio'; r.name='expQ'; r.value=k; r.checked=k===saved; r.onchange=()=>{ try{ localStorage.setItem('ca-expq2',k); }catch(_){} };
     const t=document.createElement('span'),b=document.createElement('b'),s=document.createElement('small'); b.textContent=q.label; s.textContent=q.hint; t.append(b,s); const mb=document.createElement('span'); mb.className='mb'; const v=estMB(q,total); mb.textContent='about '+(v<10?v.toFixed(1):Math.round(v))+' MB'; l.append(r,t,mb); box.append(l); } }
 let expResults=[];
 function showResult(i){ const r=expResults[i]; $('expVideo').src=r.url; }
