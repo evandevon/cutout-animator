@@ -890,10 +890,28 @@ async function saveProject(){ if(!await needName('save it')) return; toast('Savi
     if(!v) return; if(share){ try{ await navigator.share({files:[f]}); toast('Project saved. Open it here any time to keep editing.'); return; }catch(e){ if(e&&e.name==='AbortError') return; } }
     saveDownload(blob,name); toast('Project saved to Files › Downloads.',5000); return; }
   saveDownload(blob,name); toast('Project saved to your downloads. Open it here any time to keep editing.'); }
-async function openProject(file){ try{ const z=await JSZip.loadAsync(file),pj=z.file('project.json'); if(!pj) throw 0; const p=JSON.parse(await pj.async('string')); if(p.app!=='cutout-animator') throw 0; const metas=p.assets; p.assets={};
-    for(const id in metas){ const m=metas[id],b=await z.file(m.file).async('blob'); p.assets[id]={...m,blob:new Blob([b],{type:m.type})}; }
-    await adopt(p); undoStack=[]; redoStack=[]; refreshAll(); dirty(); toast('Opened '+p.name); }
-  catch(e){ console.warn(e); toast("That isn't a Cutout Animator project file (.cutz)."); } }
+/* Opening a project: each step has its own message, so "not a project" only shows when the file really isn't one.
+   iPads often hand over a file from iCloud or Google Drive before it has finished downloading, or say it can't be read
+   the first time, so reading is retried. A missing picture or sound inside is skipped rather than refusing the project. */
+async function readFileBytes(file){ let err=null;
+  for(let t=0;t<4;t++){ try{ const buf=file.arrayBuffer?await file.arrayBuffer():await new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=()=>rej(r.error); r.readAsArrayBuffer(file); }); if(buf.byteLength) return buf; err=new Error('empty'); }catch(e){ err=e; } await new Promise(r=>setTimeout(r,400*(t+1))); }
+  throw err; }
+async function openProject(file){ toast('Opening '+file.name+'…',60000); let stage='read';
+  try{ const buf=await readFileBytes(file); stage='zip';
+    const sig=new Uint8Array(buf,0,4); if(!(sig[0]===0x50&&sig[1]===0x4b)) throw new Error('not a zip');
+    const z=await JSZip.loadAsync(buf),pj=z.file('project.json'); stage='project'; if(!pj) throw new Error('no project.json');
+    const p=JSON.parse(await pj.async('string')); if(p.app&&p.app!=='cutout-animator') throw new Error('other app'); if(!Array.isArray(p.scenes)||!p.scenes.length) throw new Error('no scenes');
+    stage='assets'; const metas=p.assets||{}; p.assets={}; let lost=0;
+    for(const id in metas){ const m=metas[id],f=m&&m.file&&z.file(m.file); if(!f){ lost++; continue; } try{ const b=await f.async('arraybuffer'); p.assets[id]={...m,blob:new Blob([b],{type:m.type||''})}; }catch(e){ console.warn(e); lost++; } }
+    stage='adopt'; p.cast=p.cast||[]; p.backdrops=p.backdrops||[];
+    await adopt(p); undoStack=[]; redoStack=[]; refreshAll(); renderScenes(); dirty();
+    toast(lost?`Opened ${p.name}, but ${lost} picture${lost>1?'s or sounds':' or sound'} inside it couldn't be read.`:'Opened '+p.name,lost?6000:2500); }
+  catch(e){ console.warn('Open project failed at',stage,e);
+    const msg=stage==='read'?`Couldn't read "${file.name}". If it's in iCloud Drive or Google Drive, open the Files app and tap it once so it downloads, then try again.`
+      :stage==='zip'?`"${file.name}" isn't a Cutout Animator project file (.cutz), or it's damaged.`
+      :stage==='project'?`"${file.name}" is a zip file, but not a Cutout Animator project.`
+      :`"${file.name}" is a project, but something in it couldn't be opened (${(e&&e.message)||e}).`;
+    toast(msg,9000); } }
 async function adopt(p){ imgs.clear(); hitMaps.clear(); p.assets=cleanAssets(p.assets||{}); p.mix=p.mix||{voice:1,ambience:.5,music:.4,fx:1}; project=p; curId=p.curId&&p.scenes.find(s=>s.id===p.curId)?p.curId:p.scenes[0].id; delete project.curId; delete project.savedAt; project.pads=project.pads||[]; for(const s of project.scenes) if(!s.pads) s.pads=[...project.pads]; /* older projects showed every button on every scene */ for(const s of project.scenes) for(const i of s.items) if(i.alive){ i.anim='sway'; delete i.alive; } selId=null; for(const a of Object.values(project.assets)) if(a.kind!=='audio'){ try{ await loadImg(a); }catch(_){ } } }
 
 /* ---------- video export ---------- */
