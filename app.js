@@ -473,12 +473,12 @@ let stopPreview=()=>{}; // set up with the Sounds tab's ▶ buttons
 let countCancel=false,countWake=null;
 function askCancelCount(){ if(mode!=='count') return; countCancel=true; if(countWake) countWake(); }
 function cancelCount(){ Sound.micDiscard(); micOK=false; mode='setup'; if(!keepMic()){ Sound.micStop(); micUI(); } setLive(false); refreshAll(); toast('Recording cancelled.',1500); }
-async function startRecording(layer,again){
+async function startRecording(layer,again,noVoice){
   if(mode!=='setup') return; const scene=cur();
   if(scene.take&&!layer&&!again){ const v=await ask('Scene '+(project.scenes.indexOf(scene)+1)+' already has a recording','Add to it: the scene plays while you move another cutout or add more voice. Replace it: start this scene again. You can Undo either one.',[['Cancel',null],['＋ Add to it','add','primary'],['Replace it','y','danger']]); if(!v) return; if(v==='add') layer=true; }
   if(!scene.items.length&&!layer&&!again){ const v=await ask('Nothing on stage yet','Add a cutout first, or record anyway to narrate over just the backdrop.',[['Go back',null],['Record anyway',1,'primary']]); if(!v) return; }
   stopPreview(); Sound.audioCtx(); Sound.wake(36000); selId=layer?selId:null; updateItemBar(); // speakers stay awake for the whole recording
-  voiceWanted=$('voiceOn').checked; micOK=false;
+  voiceWanted=$('voiceOn').checked&&!noVoice; micOK=false;
   micHold=0; micPaused=false; clearTimeout(micBackT);
   if(voiceWanted){ micOK=await micReadyForRec(); if(micOK===null){ refreshAll(); return; } }
   else if(Sound.mic.stream){ Sound.micStop(); micUI(); } // no voice wanted: free the microphone so Windows doesn't mute the sounds
@@ -490,6 +490,11 @@ async function startRecording(layer,again){
   for(const n of [3,2,1]){ if(countCancel) break; $('countdown').innerHTML=n+'<small>Tap to cancel</small>'; await new Promise(r=>{ countWake=r; setTimeout(r,700); }); }
   countWake=null; $('stopBtn').classList.remove('cancel'); $('countdown').classList.remove('canCancel'); $('countdown').hidden=true;
   if(countCancel||mode!=='count'){ cancelCount(); return; }
+  /* The countdown doubles as a microphone test, so a dead microphone is caught before any animating, not after:
+     a working one always picks up a little room noise, even when nobody is talking. */
+  if(micOK){ const pk=Sound.micPeek(); if(!pk.n||pk.peak<.0002){ Sound.micDiscard(); micOK=false; Sound.micStop(); mode='setup'; setLive(false); $('stopBtn').lastChild.textContent=' Stop'; $('stopBtn').querySelector('.sq').hidden=false; refreshAll(); micUI();
+      const v=await ask("🎤 The microphone isn't picking anything up",'It is switched on but hearing nothing, not even the room. Check nothing is covering it, and that no other app (a call, FaceTime, Siri or a recording app) is using it. On an iPad, check Settings › Apps › Safari (or Chrome) › Microphone is allowed.',[['Cancel',null],['Record without voice','no'],['Try again','again','primary']]);
+      if(v==='again') startRecording(layer,true); else if(v==='no') startRecording(layer,true,true); return; } }
   $('stopBtn').lastChild.textContent=' Stop'; $('stopBtn').querySelector('.sq').hidden=false; beginTake(scene,layer,buf);
 }
 function beginTake(scene,layer,buf){
