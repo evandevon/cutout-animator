@@ -57,7 +57,7 @@ async function listProjects(){ try{ const keys=await kv(st=>st.getAllKeys()),ms=
 async function loadStored(pid){ try{ return await kv(st=>st.get('p:'+pid)); }catch(_){ return null; } }
 function projThumb(p){ try{ const s=p.scenes.find(x=>x.items?.length||x.backdrop?.type==='asset')||p.scenes[0],c=document.createElement('canvas'); c.width=240; c.height=135; drawThumb(c,s); return c.toDataURL('image/jpeg',.7); }catch(_){ return ''; } }
 let stored=new Set(); // project ids known to be in storage
-async function autosave(){ if(mode!=='setup') return dirty(); if(!project.pid) project.pid=newPid(); const pid=project.pid; if(!stored.has(pid)&&!hasStuff(project)) return;
+async function autosave(){ if(mode!=='setup') return dirty(); if(!project.pid) project.pid=newPid(); const pid=project.pid; if(!stored.has(pid)&&!hasStuff(project)&&unnamed(project.name)) return;
   try{ const now=Date.now(),meta={pid,name:project.name,savedAt:now,scenes:project.scenes.length,thumb:projThumb(project)};
     await kv(st=>{ st.put({...project,assets:cleanAssets(project.assets),savedAt:now,curId},'p:'+pid); st.put(meta,'m:'+pid); st.put(pid,'last'); },'readwrite'); stored.add(pid); }
   catch(e){ console.warn('autosave',e); if(e&&/quota/i.test(e.name+e.message)) toast('This iPad is running out of space for projects. Back up and delete some old ones in 📁 My projects.',8000); } }
@@ -67,7 +67,17 @@ async function openStored(pid){ if(mode!=='setup') return false; if(project.pid=
   const missing=await settleBlobs(p); await adopt(p); stored.add(pid); undoStack=[]; redoStack=[]; undoBtns(); refreshAll(); renderScenes(); $('toast').hidden=true;
   try{ await kv(st=>st.put(pid,'last'),'readwrite'); }catch(_){}
   if(missing) toast(missing+(missing>1?' pictures or sounds':' picture or sound')+" couldn't be loaded. Reload the page to try again.",6000); else toast('Opened “'+project.name+'”',1800); return true; }
-async function newStoredProject(){ await autosave(); await adopt(newProject()); undoStack=[]; redoStack=[]; undoBtns(); refreshAll(); renderScenes(); toast('New project started. Give it a name at the top.',2500); }
+/* Every new project is named straight away, so it can be found again (and isn't named later after the next child). */
+async function askNewName(canCancel,back){ for(;;){ const inp=$('askInput'); inp.maxLength=60; inp.placeholder='e.g. Mia – The Kite in the Tree';
+    const p=ask('Name your new project','Put your name and the name of your story, so you can find it again.',[...(canCancel?[['Cancel',null]]:[]),...(back?[['📁 Back to my projects','__back']]:[]),['✓ Start','__input','primary']],'');
+    if(!canCancel) $('askDlg').oncancel=e=>e.preventDefault(); // a name is needed: Escape doesn't skip it
+    const ok=$('askBtns').querySelector('.primary'),check=()=>{ ok.disabled=unnamed(inp.value); }; check();
+    inp.oninput=check; inp.onkeydown=e=>{ if(e.key==='Enter'&&!ok.disabled){ e.preventDefault(); ok.click(); } };
+    const v=await p; inp.oninput=inp.onkeydown=null; inp.placeholder='';
+    if(v==='__back') return v; if(v!=null&&!unnamed(v)) return v.trim().slice(0,60); if(canCancel) return null; } }
+async function newStoredProject(){ const name=await askNewName(true); if(!name) return false; await autosave(); const p=newProject(); p.name=name; await adopt(p); undoStack=[]; redoStack=[]; undoBtns(); refreshAll(); renderScenes(); await autosave(); toast('“'+name+'” started.',2000); return true; }
+/* The project open when the app starts is a blank one: if the list is closed without choosing, it gets named now. */
+async function nameBlankIfNeeded(){ if(mode!=='setup'||stored.has(project.pid)||!unnamed(project.name)) return; const n=await askNewName(false,stored.size>0); if(n==='__back') return showProjects(); project.name=n; $('projName').value=n; refreshAll(); await autosave(); }
 const ago=t=>{ if(!t) return ''; const d=new Date(t),now=new Date(),same=d.toDateString()===now.toDateString(),y=new Date(now-864e5).toDateString()===d.toDateString(),tm=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}); return same?'Today '+tm:y?'Yesterday '+tm:d.toLocaleDateString([],{day:'numeric',month:'short',year:d.getFullYear()===now.getFullYear()?undefined:'numeric'}); };
 async function showProjects(){ await autosave(); const list=await listProjects(),box=$('projList'); box.innerHTML='';
   if(!list.length){ const p=document.createElement('p'); p.className='hint'; p.textContent='No saved projects yet. Your project is kept here as soon as you add something to it.'; box.append(p); }
@@ -1286,8 +1296,8 @@ function wire(){
   document.querySelector('.railUndo').onclick=undo; document.querySelector('.railRedo').onclick=redo;
   document.querySelectorAll('#rail [data-open]').forEach(x=>x.onclick=()=>drawer(x.dataset.open));
   $('scrim').onpointerdown=e=>{ e.preventDefault(); drawer(null); }; document.querySelectorAll('.drawerX').forEach(x=>x.onclick=()=>drawer(null));
-  $('newBtn').onclick=async()=>{ $('projDlg').close(); await newStoredProject(); };
-  $('projBtn').onclick=()=>{ if(mode==='setup') showProjects(); }; $('menuProj').onclick=()=>{ $('menuDlg').close(); showProjects(); }; $('projClose').onclick=()=>$('projDlg').close();
+  $('newBtn').onclick=async()=>{ $('projDlg').close(); if(!await newStoredProject()) showProjects(); };
+  $('projBtn').onclick=()=>{ if(mode==='setup') showProjects(); }; $('menuProj').onclick=()=>{ $('menuDlg').close(); showProjects(); }; $('projClose').onclick=()=>{ $('projDlg').close(); nameBlankIfNeeded(); }; $('projDlg').addEventListener('cancel',()=>setTimeout(nameBlankIfNeeded,50));
   $('saveBtn').onclick=saveProject; $('openBtn').onclick=()=>{ $('projDlg').close(); $('openInput').click(); }; $('openInput').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f) openProject(f); };
   $('scriptView').onclick=()=>$('scriptView').hidden=true; $('tplBtn').onclick=()=>{ $('menuDlg').close(); Template.open(); }; $('menuBtn').onclick=()=>$('menuDlg').showModal(); $('menuClose').onclick=()=>$('menuDlg').close(); $('helpBtn').onclick=()=>{ $('menuDlg').close(); $('helpDlg').showModal(); }; $('helpClose').onclick=()=>$('helpDlg').close();
   $('exportBtn').onclick=async()=>{ const ss=project.scenes.filter(inVideo); if(!ss.length){ toast('Record a scene first.'); return; } if(!await needName('make the video')) return; const skipped=project.scenes.length-ss.length; $('expInfo').textContent=`${ss.length} scene${ss.length>1?'s':''}, ${fmt(ss.reduce((a,s)=>a+clipOf(s).len,0))} long.`+(skipped?` ${skipped} scene${skipped>1?'s have':' has'} no recording (or one too short to see) and will be skipped.`:''); $('expKindWrap').hidden=ss.length<2;
@@ -1326,6 +1336,6 @@ function wire(){
   /* On opening: shared iPads have several children's projects, so show the list to pick from (or start a new one). */
   try{ navigator.storage&&navigator.storage.persist&&navigator.storage.persist(); }catch(_){} // ask the browser not to clear projects when space is short
   await migrateOld(); project.pid=newPid(); const list=await listProjects(); list.forEach(m=>stored.add(m.pid));
-  if(list.length) showProjects();
+  if(list.length) showProjects(); else nameBlankIfNeeded();
 })();
 })();
