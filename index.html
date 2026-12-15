@@ -5,17 +5,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Cutout Animator</title>
-<link rel="stylesheet" href="style.css?v=1.10">
+<link rel="stylesheet" href="style.css?v=1.11">
 <script>/* Version check: iPads can hold on to old copies of the app, even after a refresh. If the site has a newer version
    than this page, load the page again with the new number so every file comes fresh. Once per version, so it can't loop. */
-window.APP_VERSION='1.10';
+window.APP_VERSION='1.11';
 fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{ if(j.v&&j.v!==window.APP_VERSION){ const k='ca-reload-'+j.v; try{ if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,'1'); }catch(_){ return; } const u=new URL(location.href); u.searchParams.set('v',j.v); location.replace(u); } }).catch(()=>{});
 </script>
 </head>
 <body>
 <header id="top">
   <h1><span aria-hidden="true">✂︎</span> Cutout Animator</h1>
-  <span id="ver" title="Version">v1.10</span>
+  <span id="ver" title="Version">v1.11</span>
   <input id="projName" aria-label="Project name" value="My animation" maxlength="60">
   <div class="spacer"></div>
   <button id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
@@ -311,7 +311,7 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
   <ol>
     <li><b>Add a drawing.</b> Photograph it on white paper and the paper is cut away. Draw around it or use the brushes to tidy it up. To fix or delete a cutout later, hold it in the Cutouts list for its menu (Edit, Delete). Backdrop photos and sound buttons work the same way: hold them for their menu, so nothing gets deleted by accident. 👻 <b>See-through</b> makes a cutout partly transparent, for ghosts, windows, or a house you can see a character inside.</li>
     <li><b>Or use the library.</b> In the Cutouts tab, choose ready-made people, animals, buildings, vehicles and more.</li>
-    <li><b>Set the scene.</b> Drag a backdrop onto the stage, choose background sound and music, then drag your cutouts onto the stage (from your cutouts or the library). Tapping a thumbnail doesn't add it, so nothing changes by accident. Tap a cutout and pick an animation at the top of the stage: sway, hop, float or spin. Tap it again to stop. Park cutouts in the dark "off stage" areas at the sides so they can walk on later. Those areas aren't in the video.</li>
+    <li><b>Set the scene.</b> Drag a backdrop onto the stage, choose background sound and music, then drag your cutouts onto the stage. To use characters from the library, open 🧸 Choose from the library and tap the ones you want: they get a ✓ and join your cutouts. Tapping a thumbnail doesn't add it, so nothing changes by accident. Tap a cutout and pick an animation at the top of the stage: sway, hop, float or spin. Tap it again to stop. Park cutouts in the dark "off stage" areas at the sides so they can walk on later. Those areas aren't in the video.</li>
     <li><b>Press Record.</b> Tell the story and drag your cutouts at the same time. Several people can drag different cutouts on a touch screen. To stop before it starts, tap the countdown or press Cancel.</li>
     <li><b>Teach a move.</b> Tap a cutout, press Teach a move, then drag it and let go. It repeats that move for the whole recording. If you grab it, it follows you, then glides back to where you grabbed it and carries on.</li>
     <li><b>Sound effects.</b> In the Sounds tab, record your own sounds first. Tick the ones you want on each scene and they become big buttons under the stage. Tap them while recording, or press their number keys, so one person can do sounds while another moves the cutouts. Teachers can turn on a ready-made sound library with ⚙️ Audio settings, next to the microphone.</li>
@@ -345,17 +345,17 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
 </dialog>
 
 <div id="toast" role="status" hidden></div>
-<script src="vendor/jszip.js?v=1.10"></script>
-<script src="vendor/mp4-muxer.js?v=1.10"></script>
-<script src="vendor/pdf/pdf.min.js?v=1.10"></script>
-<script src="picture.js?v=1.10"></script>
-<script src="audio.js?v=1.10"></script>
-<script src="cut.js?v=1.10"></script>
-<script src="library/story-art.js?v=1.10"></script>
-<script src="library.js?v=1.10"></script>
-<script src="template.js?v=1.10"></script>
-<script src="weather.js?v=1.10"></script>
-<script src="stagefx.js?v=1.10"></script>
-<script src="app.js?v=1.10"></script>
+<script src="vendor/jszip.js?v=1.11"></script>
+<script src="vendor/mp4-muxer.js?v=1.11"></script>
+<script src="vendor/pdf/pdf.min.js?v=1.11"></script>
+<script src="picture.js?v=1.11"></script>
+<script src="audio.js?v=1.11"></script>
+<script src="cut.js?v=1.11"></script>
+<script src="library/story-art.js?v=1.11"></script>
+<script src="library.js?v=1.11"></script>
+<script src="template.js?v=1.11"></script>
+<script src="weather.js?v=1.11"></script>
+<script src="stagefx.js?v=1.11"></script>
+<script src="app.js?v=1.11"></script>
 </body>
 </html>

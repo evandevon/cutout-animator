@@ -44,7 +44,7 @@ const DRAWER={cast:'Cutouts',back:'Backdrop',sound:'Sounds',scenes:'Scenes'};
 function drawer(k){ const b=document.body; if(!k||b.dataset.drawer===k){ delete b.dataset.drawer; } else { b.dataset.drawer=k; if(k!=='scenes'){ const t=document.querySelector(`.tabs [data-tab=${k}]`); if(t&&!t.classList.contains('on')) t.click(); document.querySelector('#side .drawerTitle').textContent=DRAWER[k]; } }
   $('scrim').hidden=!b.dataset.drawer; document.querySelectorAll('#rail [data-open]').forEach(x=>{ const on=x.dataset.open===b.dataset.drawer; x.classList.toggle('on',on); x.setAttribute('aria-pressed',on); }); if(b.dataset.drawer!=='sound') stopLibPreview(); }
 let saveT,thumbT;
-function dirty(){ markCast(); clearTimeout(saveT); saveT=setTimeout(autosave,1200); clearTimeout(thumbT); thumbT=setTimeout(renderScenes,250); }
+function dirty(){ clearTimeout(saveT); saveT=setTimeout(autosave,1200); clearTimeout(thumbT); thumbT=setTimeout(renderScenes,250); }
 const DB=()=>new Promise((res,rej)=>{ const r=indexedDB.open('cutout-animator',1); r.onupgradeneeded=()=>r.result.createObjectStore('kv'); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); });
 async function autosave(){ if(mode!=='setup') return dirty(); try{ const d=await DB(); await new Promise((res,rej)=>{ const t=d.transaction('kv','readwrite'); t.objectStore('kv').put({...project,assets:cleanAssets(project.assets),savedAt:Date.now(),curId},'auto'); t.oncomplete=res; t.onerror=()=>rej(t.error); }); d.close(); }catch(e){ console.warn('autosave',e); } }
 /* Assets carry page-only extras (like __u, a blob: link that dies on reload); keep those out of saves. */
@@ -103,7 +103,7 @@ async function applyFix(a,cut,box0){ checkpoint(); const ob=box0.map(v=>v*cut.k)
   project.cast=project.cast.map(x=>x===a.id?b.id:x); refreshAll(); dirty(); toast('Cutout fixed. Undo puts the old one back.'); }
 function placeCutout(a){ const k=Math.min(420/a.h,520/a.w,1.4), s=cur(), n=s.items.length;
   const it={id:uid(),assetId:a.id,x:W/2+[0,-300,300,-150,150][n%5],y:H*.58+((n%3)-1)*30,s:k,r:0,flip:false,anim:(project.scenes.flatMap(q=>q.items).find(i=>i.assetId===a.id&&i.anim)||{}).anim||null,fixed:!!(project.scenes.flatMap(q=>q.items).find(i=>i.assetId===a.id)||{}).fixed};
-  { const prev=project.scenes.flatMap(q=>q.items).find(i=>i.assetId===a.id); it.edge=prev?!!prev.edge:true; } // paper edge on by default; a cutout used before keeps its choice
+  { const prev=project.scenes.flatMap(q=>q.items).find(i=>i.assetId===a.id); it.edge=prev?!!prev.edge:true; if(!prev){ if(a.anim) it.anim=a.anim; if(a.scenery) it.fixed=true; } } // a library piece's own starting movement // paper edge on by default; a cutout used before keeps its choice
   s.items.push(it); selId=it.id; return it; }
 
 /* ---------- drawing ---------- */
@@ -733,9 +733,7 @@ function renderCast(){ const box=$('castList'); box.innerHTML=''; for(const id o
     if(a.opacity!=null&&a.opacity<1){ im.style.opacity=Math.max(.3,a.opacity); const g=document.createElement('span'); g.className='ghost'; g.textContent='👻'; g.title=Math.round((1-a.opacity)*100)+'% see-through'; b.append(g); b.setAttribute('aria-label',b.getAttribute('aria-label')+', '+g.title); }
     b.title='Drag it onto the stage. Hold for Edit and Delete.'; holdMenu(b,()=>cutoutMenu(id));
     dragToStage(b,(x,y)=>{ checkpoint(); const it=placeCutout(a); it.x=x; it.y=y; updateItemBar(); refreshHint(); dirty(); }); box.append(b); } refreshHint(); }
-/* Cutouts already on this scene's stage get a ✓ in the cutout list (and in the library), so it's clear what's in the scene. */
-function markCast(){ const on=new Set(cur().items.map(i=>i.assetId)); for(const b of $('castList').querySelectorAll('.thumb')){ const y=on.has(b.dataset.id); b.classList.toggle('inScene',y); } }
-function refreshHint(){ markCast(); } // the empty-stage prompt is gone: the library and ＋ New scene cover it
+function refreshHint(){} // the empty-stage prompt is gone: the library and ＋ New scene cover it
 function renderBack(box=$('backList'),after,pick){ const sc=cur(); box.innerHTML=''; // pick: choosing for a new scene, so a tap chooses
   const add=(label,bd,paint,del)=>{ const b=document.createElement('button'); b.className='thumb'; const same=JSON.stringify(sc.backdrop)===JSON.stringify(bd); b.classList.toggle('on',same); b.setAttribute('aria-pressed',same); paint(b); const l=document.createElement('span'); l.className='lab'; l.textContent=label; b.append(l);
     const use=()=>{ checkpoint(); cur().backdrop=bd; renderBack(); if(after) after(); dirty(); };
@@ -1108,8 +1106,15 @@ function wire(){
         if(pick) b.onclick=async()=>{ const d=await get(); if(d) pick(d); };
         else { b.title='Drag it onto the stage.'; dragToStage(b,async()=>{ const d=await get(); if(!d) return; checkpoint(); cur().backdrop=d; renderBack(); redraw(); dirty(); }); }
         sg.append(b); } },
-    isAdded:it=>Object.values(project.assets).some(a=>a.libId===it.id&&a.kind==='cutout'&&cur().items.some(i=>i.assetId===a.id)),
-    onPick:async(item,at)=>{ checkpoint(); let a=Object.values(project.assets).find(x=>x.libId===item.id&&x.kind==='cutout'); if(!a){ const c=await Library.toCutout(item); a=addAsset('cutout',c.blob,item.name,c.w,c.h); a.libId=item.id; await loadImg(a); } if(!project.cast.includes(a.id)) project.cast.push(a.id); const it=placeCutout(a); if(at){ it.x=at.x; it.y=at.y; } it.anim=item.anim||(item.alive?'sway':null); if(item.scenery) it.fixed=true; updateItemBar(); renderCast(); updateItemBar(); dirty(); toast(item.name+' added to the stage.',1500); }});
+    // The library fills "my cutouts": tap a character to add it (✓), tap again to take it back out. Then drag it onto the stage.
+    isAdded:it=>project.cast.some(id=>{ const a=project.assets[id]; return a&&a.libId===it.id; }),
+    onToggle:async item=>{ const have=project.cast.map(id=>project.assets[id]).find(a=>a&&a.libId===item.id);
+      if(have){ if(project.scenes.some(s=>s.items.some(i=>i.assetId===have.id))){ toast(item.name+' is in a scene, so it stays in your cutouts. Take it off the stage first.',3500); return true; }
+        checkpoint(); project.cast=project.cast.filter(id=>id!==have.id); renderCast(); dirty(); return false; }
+      checkpoint(); let a=Object.values(project.assets).find(x=>x.libId===item.id&&x.kind==='cutout');
+      if(!a){ const c=await Library.toCutout(item); a=addAsset('cutout',c.blob,item.name,c.w,c.h); a.libId=item.id; await loadImg(a); }
+      a.anim=item.anim||(item.alive?'sway':null); if(item.scenery) a.scenery=true;
+      if(!project.cast.includes(a.id)) project.cast.push(a.id); renderCast(); dirty(); return true; }});
   $('addLibrary').onclick=()=>Library.open(); $('addBackLib').onclick=()=>Library.open('Backdrops');
   /* The app always fills the window: pinches and double-taps never zoom the page (iPad Safari ignores the viewport's
    user-scalable=no, so its own gesture events are stopped too). Pinching a cutout on the stage still resizes the cutout.
