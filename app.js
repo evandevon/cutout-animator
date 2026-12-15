@@ -722,9 +722,45 @@ async function cutoutMenu(id){ const a=project.assets[id]; if(!a) return; const 
   if(v==='edit') editCutout(id); else if(v==='del') deleteCutout(id); }
 async function deleteCutout(id){ const used=project.scenes.some(s=>s.items.some(i=>i.assetId===id)); if(used&&!await ask('Remove this cutout?','It will disappear from every scene that uses it. You can Undo.',[['Keep it',null],['Remove',1,'danger']])) return;
   checkpoint(); project.cast=project.cast.filter(c=>c!==id); project.scenes.forEach(s=>{ const gone=s.items.filter(i=>i.assetId===id).map(i=>i.id); unstickFrom(s,gone); s.items=s.items.filter(i=>i.assetId!==id); if(s.take) gone.forEach(g=>delete s.take.tracks[g]); }); selId=null; refreshAll(); dirty(); }
-async function backdropMenu(id,after){ const a=project.assets[id]; if(!a) return; const v=await ask(a.name||'Backdrop','',[['🗑 Delete','del','danger'],['Cancel',null]]); if(v!=='del') return;
+async function backdropMenu(id,after){ const a=project.assets[id]; if(!a) return; const v=await ask(a.name||'Backdrop','',[['✏️ Edit','edit','primary'],['🗑 Delete','del','danger'],['Cancel',null]]); if(v==='edit') return editBackdrop(id,after); if(v!=='del') return;
   const used=project.scenes.filter(s=>s.backdrop.type==='asset'&&s.backdrop.id===id).length; if(used&&!await ask('Remove this backdrop?',(used>1?used+' scenes use':'A scene uses')+' it. They get a plain sky instead. You can Undo.',[['Keep it',null],['Remove',1,'danger']])) return;
   checkpoint(); project.backdrops=project.backdrops.filter(x=>x!==id); project.scenes.forEach(s=>{ if(s.backdrop.id===id) s.backdrop={type:'preset',id:'sky'}; }); refreshAll(); if(after) after(); dirty(); }
+/* ---------- backdrop editor: move, zoom (crop), straighten, turn and flip ----------
+   It always starts from the original picture (kept as the backdrop's source), so edits can be redone without losing
+   quality or anything that was cropped away. The frame is the stage, and the picture always fills it: no gaps. */
+let bd=null;
+async function editBackdrop(id,after){ if(mode!=='setup') return; const a=project.assets[id]; if(!a) return;
+  const S=a.src&&project.assets[a.src.id]||a; let im; try{ im=await loadPicture(S.blob); }catch(_){ toast("This backdrop couldn't be opened. Try again in a moment.",4000); return; }
+  bd={a,S,im,after,v:{z:1,x:0,y:0,rot:0,tilt:0,flip:false,...(a.src&&a.src.view||{})},pts:new Map()};
+  $('bdZoom').value=bd.v.z; $('bdTilt').value=bd.v.tilt; bdFit(); bdDraw(); $('bdDlg').showModal(); }
+function bdGeo(v){ const im=bd.im,odd=v.rot%2,iw=odd?im.naturalHeight:im.naturalWidth,ih=odd?im.naturalWidth:im.naturalHeight,k=Math.max(W/iw,H/ih)*v.z; return {k,ang:(v.rot*90+v.tilt)*Math.PI/180}; }
+function bdOk(v){ // does the turned, zoomed picture still cover every corner of the frame?
+  const {k,ang}=bdGeo(v),hw=bd.im.naturalWidth*k/2,hh=bd.im.naturalHeight*k/2,c=Math.cos(ang),s=Math.sin(ang);
+  for(const [px,py] of [[-W/2,-H/2],[W/2,-H/2],[W/2,H/2],[-W/2,H/2]]){ const dx=px-v.x,dy=py-v.y,u=dx*c+dy*s,w=-dx*s+dy*c; if(Math.abs(u)>hw+.5||Math.abs(w)>hh+.5) return false; } return true; }
+function bdFit(){ const v=bd.v; for(let i=0;i<60&&!bdOk(v);i++){ v.x*=.9; v.y*=.9; if(!bdOk(v)) v.z*=1.02; } if(v.z>4) v.z=4; $('bdZoom').value=v.z; }
+function bdTry(ch){ const n={...bd.v,...ch}; if(bdOk(n)){ bd.v=n; return true; }
+  if('x' in ch||'y' in ch){ const a={...bd.v,x:n.x},b={...bd.v,y:n.y}; if(bdOk(a)) bd.v=a; else if(bdOk(b)) bd.v=b; } return false; } // slide along an edge
+function bdRender(c){ const v=bd.v,{k,ang}=bdGeo(v),im=bd.im; c.save(); c.fillStyle='#222'; c.fillRect(0,0,W,H); c.translate(W/2+v.x,H/2+v.y); c.rotate(ang); if(v.flip) c.scale(-1,1); c.drawImage(im,-im.naturalWidth*k/2,-im.naturalHeight*k/2,im.naturalWidth*k,im.naturalHeight*k); c.restore(); }
+function bdDraw(){ const c=$('bdCv').getContext('2d'); bdRender(c); c.save(); c.strokeStyle='rgba(255,255,255,.5)'; c.lineWidth=1.5; for(const f of [1/3,2/3]){ c.beginPath(); c.moveTo(W*f,0); c.lineTo(W*f,H); c.moveTo(0,H*f); c.lineTo(W,H*f); c.stroke(); } c.restore(); } // thirds lines help straighten
+async function bdSave(){ const {a,S}=bd,cv=document.createElement('canvas'); cv.width=W; cv.height=H; bdRender(cv.getContext('2d'));
+  const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',.9)); checkpoint();
+  const b=addAsset('backdrop',blob,a.name,W,H); b.src={id:S.id,view:{...bd.v}}; if(a.libId) b.libId=a.libId; if(a.mine) b.mine=a.mine; await loadImg(b);
+  project.backdrops=project.backdrops.map(x=>x===a.id?b.id:x); for(const s of project.scenes) if(s.backdrop.type==='asset'&&s.backdrop.id===a.id) s.backdrop={type:'asset',id:b.id};
+  const after=bd.after; $('bdDlg').close(); bd=null; refreshAll(); if(after) after(); dirty(); toast('Backdrop saved.',1500); }
+function bdInit(){ const cv=$('bdCv'),toCv=e=>{ const r=cv.getBoundingClientRect(); return [(e.clientX-r.left)/r.width*W,(e.clientY-r.top)/r.height*H]; };
+  let pinch=null;
+  cv.addEventListener('pointerdown',e=>{ if(!bd) return; cv.setPointerCapture(e.pointerId); bd.pts.set(e.pointerId,toCv(e)); if(bd.pts.size===2){ const [p,q]=[...bd.pts.values()]; pinch={d:Math.hypot(p[0]-q[0],p[1]-q[1]),z:bd.v.z}; } });
+  cv.addEventListener('pointermove',e=>{ if(!bd||!bd.pts.has(e.pointerId)) return; const old=bd.pts.get(e.pointerId),p=toCv(e); bd.pts.set(e.pointerId,p);
+    if(bd.pts.size===2&&pinch){ const [a,b]=[...bd.pts.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]); if(!bdTry({z:Math.min(4,Math.max(1,pinch.z*d/pinch.d))})) bdFit(); $('bdZoom').value=bd.v.z; }
+    else if(bd.pts.size===1) bdTry({x:bd.v.x+p[0]-old[0],y:bd.v.y+p[1]-old[1]}); bdDraw(); });
+  const up=e=>{ if(!bd) return; bd.pts.delete(e.pointerId); if(bd.pts.size<2) pinch=null; }; cv.addEventListener('pointerup',up); cv.addEventListener('pointercancel',up);
+  cv.addEventListener('wheel',e=>{ if(!bd) return; e.preventDefault(); const z=Math.min(4,Math.max(1,bd.v.z*Math.exp(-e.deltaY*.0015))); if(!bdTry({z})){ bd.v.z=z; bdFit(); } $('bdZoom').value=bd.v.z; bdDraw(); },{passive:false});
+  $('bdZoom').oninput=e=>{ const z=+e.target.value; if(!bdTry({z})){ bd.v.z=z; bdFit(); } bdDraw(); };
+  $('bdTilt').oninput=e=>{ bd.v.tilt=+e.target.value; bdFit(); bdDraw(); };
+  $('bdTurn').onclick=()=>{ bd.v.rot=(bd.v.rot+1)%4; bd.v.x=bd.v.y=0; bdFit(); bdDraw(); };
+  $('bdFlip').onclick=()=>{ bd.v.flip=!bd.v.flip; bd.v.x=-bd.v.x; bdDraw(); };
+  $('bdReset').onclick=()=>{ bd.v={z:1,x:0,y:0,rot:0,tilt:0,flip:false}; $('bdZoom').value=1; $('bdTilt').value=0; bdDraw(); };
+  $('bdCancel').onclick=()=>{ $('bdDlg').close(); }; $('bdSave').onclick=bdSave; $('bdDlg').addEventListener('close',()=>{ bd=null; }); }
 async function padMenu(r){ const can=r.startsWith('asset:'),v=await ask(padName(r),'',[...(can?[['✏️ Edit','edit','primary']]:[]),['🙈 Hide on this scene','hide'],['🗑 Delete','del','danger'],['Cancel',null]]);
   if(v==='edit') sfxEdit(r); else if(v==='hide'){ checkpoint(); cur().pads=(cur().pads||[]).filter(q=>q!==r); renderPads(); dirty(); toast('Hidden on this scene. Tick it in the Sounds tab to bring it back.',2200); }
   else if(v==='del'){ checkpoint(); dropSound(r); renderPads(); dirty(); toast('Deleted. Undo brings it back.',1800); } }
@@ -737,7 +773,7 @@ function refreshHint(){} // the empty-stage prompt is gone: the library and ＋ 
 function renderBack(box=$('backList'),after,pick){ const sc=cur(); box.innerHTML=''; // pick: choosing for a new scene, so a tap chooses
   const add=(label,bd,paint,del)=>{ const b=document.createElement('button'); b.className='thumb'; const same=JSON.stringify(sc.backdrop)===JSON.stringify(bd); b.classList.toggle('on',same); b.setAttribute('aria-pressed',same); paint(b); const l=document.createElement('span'); l.className='lab'; l.textContent=label; b.append(l);
     const use=()=>{ checkpoint(); cur().backdrop=bd; renderBack(); if(after) after(); dirty(); };
-    if(pick){ b.onclick=()=>pick(bd); } else { b.title=del?'Drag it onto the stage. Hold to delete it.':'Drag it onto the stage.'; dragToStage(b,use); }
+    if(pick){ b.onclick=()=>pick(bd); } else { b.title=del?'Drag it onto the stage. Hold to edit or delete it.':'Drag it onto the stage.'; dragToStage(b,use); }
     if(del) holdMenu(b,del,()=>true); box.append(b); };
   for(const id of project.backdrops){ const a=project.assets[id]; if(!a) continue; add(a.name||'Photo',{type:'asset',id},b=>{ const im=new Image(); im.src=thumbURL(a); im.alt=''; b.append(im); },()=>backdropMenu(id,()=>{ if(box!==$('backList')) renderBack(box,after,pick); })); }
   for(const id in PRESETS) add(PRESETS[id].name,{type:'preset',id},b=>{ const c=document.createElement('canvas'); c.width=160;c.height=90; const g=c.getContext('2d'); g.scale(160/W,90/H); drawBackdrop(g,{type:'preset',id}); b.append(c); });
@@ -1121,7 +1157,7 @@ function wire(){
       if(!a){ const c=await Library.toCutout(item); a=addAsset('cutout',c.blob,item.name,c.w,c.h); a.libId=item.id; await loadImg(a); }
       a.anim=item.anim||(item.alive?'sway':null); if(item.scenery) a.scenery=true;
       if(!project.cast.includes(a.id)) project.cast.push(a.id); renderCast(); dirty(); return true; }});
-  $('addLibrary').onclick=()=>Library.open(); $('addBackLib').onclick=()=>Library.open('Backdrops');
+  bdInit(); $('addLibrary').onclick=()=>Library.open(); $('addBackLib').onclick=()=>Library.open('Backdrops');
   /* The app always fills the window: pinches and double-taps never zoom the page (iPad Safari ignores the viewport's
    user-scalable=no, so its own gesture events are stopped too). Pinching a cutout on the stage still resizes the cutout.
    Double-tap zoom is turned off in the CSS (touch-action), which keeps quick double taps on buttons working.
