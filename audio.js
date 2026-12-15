@@ -173,7 +173,7 @@ const Sound = (() => {
     play(buffers(scene.ambience),0,mix.ambience,true,buses.ambience);
     play(buffers(scene.music),0,mix.music,true,buses.music);
     if(o.withTake&&scene.take){
-      for(const v of scene.take.voices||[]){ const b=buffers('asset:'+v.assetId); play(b,v.t,voiceLevel(b),false,vb); }
+      for(const v of scene.take.voices||[]){ const b=voiceBuf(buffers('asset:'+v.assetId)); play(b,v.t,voiceLevel(b),false,vb); }
       for(const f of scene.take.fx||[]) play(buffers(f.ref),f.t,mix.fx,false,buses.fx);
     }
     const stop=()=>{ const n=c.currentTime; for(const {s,g} of nodes){ try{ g.gain.cancelScheduledValues(n); g.gain.setTargetAtTime(0,n,.04); s.stop(n+.2); }catch(_){} } };
@@ -235,10 +235,15 @@ const Sound = (() => {
       out.push(seg); pos+=seg.length;                                        // small clock wobble: just carry on
     }
     if(!pos) return null; mic.lateBy=t0==null?0:Math.max(0,(ch.find(c=>c.t+c.d.length/sr>t0)||{t:t0}).t-t0);
-    if(!S.gate) return wav(out,pos,sr);
-    const all=new Float32Array(pos); let o=0; for(const c of out){ all.set(c,o); o+=c.length; }
-    return wav([hush(all,sr)],pos,sr);
+    return wav(out,pos,sr); // kept as recorded: hiss clean-up is applied when it plays (see voiceBuf), so it can be switched on and off any time
   }
+  /* A voice as it should be heard: with hiss clean-up when that's switched on, otherwise exactly as recorded.
+     The cleaned copy is made once per recording and kept, so switching back and forth is instant. */
+  const hushed=new WeakMap();
+  function voiceBuf(b){ if(!b||!S.gate) return b; let h=hushed.get(b); if(h) return h;
+    try{ h=new AudioBuffer({length:b.length,numberOfChannels:b.numberOfChannels,sampleRate:b.sampleRate}); }catch(_){ h=audioCtx().createBuffer(b.numberOfChannels,b.length,b.sampleRate); }
+    for(let ch=0;ch<b.numberOfChannels;ch++){ const d=hush(b.getChannelData(ch).slice(),b.sampleRate); h.getChannelData(ch).set(d); }
+    hushed.set(b,h); return h; }
   /* Hiss and hum clean-up for a voice take, done once the take is finished, so it can look a little ahead.
      A gentle low cut removes rumble and desk thumps. A noise gate then turns the quiet gaps between words down
      (to about a sixth, not to silence, which sounds unnatural): it learns this microphone's hiss level from the
