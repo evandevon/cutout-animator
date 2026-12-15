@@ -44,7 +44,7 @@ const DRAWER={cast:'Cutouts',back:'Backdrop',sound:'Sounds',scenes:'Scenes'};
 function drawer(k){ const b=document.body; if(!k||b.dataset.drawer===k){ delete b.dataset.drawer; } else { b.dataset.drawer=k; if(k!=='scenes'){ const t=document.querySelector(`.tabs [data-tab=${k}]`); if(t&&!t.classList.contains('on')) t.click(); document.querySelector('#side .drawerTitle').textContent=DRAWER[k]; } }
   $('scrim').hidden=!b.dataset.drawer; document.querySelectorAll('#rail [data-open]').forEach(x=>{ const on=x.dataset.open===b.dataset.drawer; x.classList.toggle('on',on); x.setAttribute('aria-pressed',on); }); if(b.dataset.drawer!=='sound') stopLibPreview(); }
 let saveT,thumbT;
-function dirty(){ clearTimeout(saveT); saveT=setTimeout(autosave,1200); clearTimeout(thumbT); thumbT=setTimeout(renderScenes,250); }
+function dirty(){ markCast(); clearTimeout(saveT); saveT=setTimeout(autosave,1200); clearTimeout(thumbT); thumbT=setTimeout(renderScenes,250); }
 const DB=()=>new Promise((res,rej)=>{ const r=indexedDB.open('cutout-animator',1); r.onupgradeneeded=()=>r.result.createObjectStore('kv'); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); });
 async function autosave(){ if(mode!=='setup') return dirty(); try{ const d=await DB(); await new Promise((res,rej)=>{ const t=d.transaction('kv','readwrite'); t.objectStore('kv').put({...project,assets:cleanAssets(project.assets),savedAt:Date.now(),curId},'auto'); t.oncomplete=res; t.onerror=()=>rej(t.error); }); d.close(); }catch(e){ console.warn('autosave',e); } }
 /* Assets carry page-only extras (like __u, a blob: link that dies on reload); keep those out of saves. */
@@ -729,11 +729,13 @@ async function padMenu(r){ const can=r.startsWith('asset:'),v=await ask(padName(
   if(v==='edit') sfxEdit(r); else if(v==='hide'){ checkpoint(); cur().pads=(cur().pads||[]).filter(q=>q!==r); renderPads(); dirty(); toast('Hidden on this scene. Tick it in the Sounds tab to bring it back.',2200); }
   else if(v==='del'){ checkpoint(); dropSound(r); renderPads(); dirty(); toast('Deleted. Undo brings it back.',1800); } }
 function thumbURL(a){ return a.__u||(a.__u=URL.createObjectURL(a.blob)); }
-function renderCast(){ const box=$('castList'); box.innerHTML=''; for(const id of project.cast){ const a=project.assets[id]; if(!a) continue; const b=document.createElement('button'); b.className='thumb'; b.setAttribute('aria-label','Put '+(a.name||'cutout')+' on stage'); const im=new Image(); im.src=thumbURL(a); im.alt=''; b.append(im);
+function renderCast(){ const box=$('castList'); box.innerHTML=''; for(const id of project.cast){ const a=project.assets[id]; if(!a) continue; const b=document.createElement('button'); b.className='thumb'; b.dataset.id=id; b.setAttribute('aria-label','Put '+(a.name||'cutout')+' on stage'); const im=new Image(); im.src=thumbURL(a); im.alt=''; b.append(im);
     if(a.opacity!=null&&a.opacity<1){ im.style.opacity=Math.max(.3,a.opacity); const g=document.createElement('span'); g.className='ghost'; g.textContent='👻'; g.title=Math.round((1-a.opacity)*100)+'% see-through'; b.append(g); b.setAttribute('aria-label',b.getAttribute('aria-label')+', '+g.title); }
     b.title='Drag it onto the stage. Hold for Edit and Delete.'; holdMenu(b,()=>cutoutMenu(id));
     dragToStage(b,(x,y)=>{ checkpoint(); const it=placeCutout(a); it.x=x; it.y=y; updateItemBar(); refreshHint(); dirty(); }); box.append(b); } refreshHint(); }
-function refreshHint(){} // the empty-stage prompt is gone: the library and ＋ New scene cover it
+/* Cutouts already on this scene's stage get a ✓ in the cutout list (and in the library), so it's clear what's in the scene. */
+function markCast(){ const on=new Set(cur().items.map(i=>i.assetId)); for(const b of $('castList').querySelectorAll('.thumb')){ const y=on.has(b.dataset.id); b.classList.toggle('inScene',y); } }
+function refreshHint(){ markCast(); } // the empty-stage prompt is gone: the library and ＋ New scene cover it
 function renderBack(box=$('backList'),after,pick){ const sc=cur(); box.innerHTML=''; // pick: choosing for a new scene, so a tap chooses
   const add=(label,bd,paint,del)=>{ const b=document.createElement('button'); b.className='thumb'; const same=JSON.stringify(sc.backdrop)===JSON.stringify(bd); b.classList.toggle('on',same); b.setAttribute('aria-pressed',same); paint(b); const l=document.createElement('span'); l.className='lab'; l.textContent=label; b.append(l);
     const use=()=>{ checkpoint(); cur().backdrop=bd; renderBack(); if(after) after(); dirty(); };
