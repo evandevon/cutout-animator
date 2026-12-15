@@ -1082,7 +1082,7 @@ async function makeOne(scenes,total,cw,chh,prog,Q){ prog('Mixing sound…',.01);
 /* Quality presets. Cutout animation is mostly still pictures, so it needs far less data than camera video:
    24 frames a second looks just as smooth for paper puppets, and the bitrates below keep files small. */
 const QUAL={
-  small:{label:'Small',hint:'720p. Best for sharing, email and Seesaw/Teams.',w:1280,fps:24,vb:1.1e6,ab:96000},
+  small:{label:'Small',hint:'720p, 15 frames a second. Best for sharing, email and Seesaw/Teams.',w:1280,fps:15,vb:6e5,ab:96000}, // paper puppets look fine at 15: about half the size of 24
   standard:{label:'Standard',hint:'1080p. Sharp on the big screen.',w:1920,fps:24,vb:2.6e6,ab:128000},
   best:{label:'Best',hint:'1080p, 30 frames a second. Biggest file.',w:1920,fps:30,vb:5e6,ab:160000}};
 const qualPick=()=>{ const k=(document.querySelector('input[name=expQ]:checked')||{}).value; return QUAL[k]?k:'standard'; };
