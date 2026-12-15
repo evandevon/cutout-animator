@@ -221,7 +221,8 @@ const Sound = (() => {
   /* The voice for a take, starting exactly at audio time t0: anything captured before t0 is dropped,
      and if the microphone was late or skipped, silence fills the gap so the voice stays in step with the movement. */
   function micTake(t0){
-    const ch=mic.chunks; mic.chunks=null; if(!ch||!ch.length) return null;
+    const ch=mic.chunks; mic.chunks=null; mic.heard=0; if(!ch||!ch.length) return null;
+    { let pk=0; for(const {d} of ch) for(let i=0;i<d.length;i+=4){ const v=Math.abs(d[i]); if(v>pk) pk=v; } mic.heard=pk; } // loudest moment, to spot a microphone that gave only silence
     const sr=audioCtx().sampleRate, out=[]; let pos=0;
     for(const {t,d} of ch){
       let at=t0==null?pos:Math.round((t-t0)*sr), seg=d;

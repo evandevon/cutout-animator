@@ -5,17 +5,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Cutout Animator</title>
-<link rel="stylesheet" href="style.css?v=1.4">
+<link rel="stylesheet" href="style.css?v=1.5">
 <script>/* Version check: iPads can hold on to old copies of the app, even after a refresh. If the site has a newer version
    than this page, load the page again with the new number so every file comes fresh. Once per version, so it can't loop. */
-window.APP_VERSION='1.4';
+window.APP_VERSION='1.5';
 fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{ if(j.v&&j.v!==window.APP_VERSION){ const k='ca-reload-'+j.v; try{ if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,'1'); }catch(_){ return; } const u=new URL(location.href); u.searchParams.set('v',j.v); location.replace(u); } }).catch(()=>{});
 </script>
 </head>
 <body>
 <header id="top">
   <h1><span aria-hidden="true">✂︎</span> Cutout Animator</h1>
-  <span id="ver" title="Version">v1.4</span>
+  <span id="ver" title="Version">v1.5</span>
   <input id="projName" aria-label="Project name" value="My animation" maxlength="60">
   <div class="spacer"></div>
   <button id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
@@ -50,7 +50,7 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
       <button id="addDrawing" class="primary wide">📷 Add a drawing</button>
       <button id="addLibrary" class="wide">🧸 Choose from the library</button>
       <button id="addWords" class="wide">Aa Add words</button>
-      <p class="hint">Tap a cutout to put it on the stage.</p>
+      <p class="hint">Drag a cutout onto the stage to use it. Hold one to edit or delete it.</p>
       <div id="castList" class="grid"></div>
     </section>
     <section class="tab" id="tab-back" hidden>
@@ -270,7 +270,7 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
 </dialog>
 
 <dialog id="menuDlg">
-  <h2>More options</h2>
+  <div class="dlgHead stickyHead"><h2>More options</h2><div class="spacer"></div><button id="menuClose" class="xBtn" aria-label="Close" title="Close">✕</button></div>
   <div class="menuBtns">
     <button id="newBtn">📄 New project</button>
     <button id="openBtn">📂 Open a project file</button>
@@ -287,11 +287,10 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
     <h3>Settings</h3>
     <button id="fsBtn">⛶ Full screen</button>
   </div>
-  <div class="dlgBtns"><button id="menuClose" class="primary">Close</button></div>
 </dialog>
 
 <dialog id="audioDlg">
-  <h2>Audio settings</h2>
+  <div class="dlgHead stickyHead"><h2>Audio settings</h2><div class="spacer"></div><button id="audioClose" class="xBtn" aria-label="Close" title="Close">✕</button></div>
   <div class="menuBtns">
     <h3>Sound check</h3>
     <button id="testSound">🔊 Play a test sound</button>
@@ -304,7 +303,6 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
     <label class="check"><input type="checkbox" id="libToggle"> 🔊 Show the sound effect library</label>
     <p class="hint">Sounds cutting out or silent? On Windows, an open microphone can make the computer act like it's on a phone call and mute other sounds. Fix it once in Windows: Sound settings › More sound settings › Communications › "Do nothing". The level meter pauses by itself while you play a sound. If sounds still cut out, untick "Show the microphone level all the time". Leave clean-up off unless recordings have the music in them twice.</p>
   </div>
-  <div class="dlgBtns"><button id="audioClose" class="primary">Close</button></div>
 </dialog>
 
 <dialog id="helpDlg">
@@ -313,11 +311,11 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
   <ol>
     <li><b>Add a drawing.</b> Photograph it on white paper and the paper is cut away. Draw around it or use the brushes to tidy it up. To fix or delete a cutout later, hold it in the Cutouts list for its menu (Edit, Delete). Backdrop photos and sound buttons work the same way: hold them for their menu, so nothing gets deleted by accident. 👻 <b>See-through</b> makes a cutout partly transparent, for ghosts, windows, or a house you can see a character inside.</li>
     <li><b>Or use the library.</b> In the Cutouts tab, choose ready-made people, animals, buildings, vehicles and more.</li>
-    <li><b>Set the scene.</b> Choose a backdrop, background sound and music, then place your cutouts. Tap a cutout and pick an animation at the top of the stage: sway, hop, float or spin. Tap it again to stop. Park cutouts in the dark "off stage" areas at the sides so they can walk on later. Those areas aren't in the video.</li>
+    <li><b>Set the scene.</b> Drag a backdrop onto the stage, choose background sound and music, then drag your cutouts onto the stage (from your cutouts or the library). Tapping a thumbnail doesn't add it, so nothing changes by accident. Tap a cutout and pick an animation at the top of the stage: sway, hop, float or spin. Tap it again to stop. Park cutouts in the dark "off stage" areas at the sides so they can walk on later. Those areas aren't in the video.</li>
     <li><b>Press Record.</b> Tell the story and drag your cutouts at the same time. Several people can drag different cutouts on a touch screen. To stop before it starts, tap the countdown or press Cancel.</li>
     <li><b>Teach a move.</b> Tap a cutout, press Teach a move, then drag it and let go. It repeats that move for the whole recording. If you grab it, it follows you, then glides back to where you grabbed it and carries on.</li>
     <li><b>Sound effects.</b> In the Sounds tab, record your own sounds first. Tick the ones you want on each scene and they become big buttons under the stage. Tap them while recording, or press their number keys, so one person can do sounds while another moves the cutouts. Teachers can turn on a ready-made sound library with ⚙️ Audio settings, next to the microphone.</li>
-    <li><b>More scenes.</b> ＋ New scene makes a scene from filled-in templates, or a blank one with the backdrop library open. Hold a scene until it lifts, then drag it: a line shows where it will go. Hold a scene and let go (or right-click it) for its menu: <b>⧉ Copy</b> puts a copy straight after it, <b>🗑 Delete</b> removes it.</li>
+    <li><b>More scenes.</b> ＋ New scene asks for its backdrop: choose one (yours or from the library), take a photo for a new one, or make scenes from filled-in templates. Hold a scene until it lifts, then drag it: a line shows where it will go. Hold a scene and let go (or right-click it) for its menu: <b>⧉ Copy</b> puts a copy straight after it, <b>🗑 Delete</b> removes it.</li>
     <li><b>▶ Preview</b> shows the scene with its sounds; tap another scene along the bottom to preview that one, or ▶▶ Play all to watch the whole story. What you recorded plays once, and animations, taught moves, background sound and music keep going until you press Stop. The timeline underneath shows the recording: tap it to jump, and drag the yellow ends to cut a slow start or a messy ending off the video. Beside the stage are upright volume sliders for the sounds in this scene (🎤 Voice, 🌧️ Background, 🎵 Music, 🔊 Effects): move them while it plays until it sounds right. Each scene keeps its own levels, and the video uses them. Space pauses. When it says "🎬 Video ends here", the rest is not in the video. <b>▶▶ Play all</b> plays the story the way the video will.</li>
     <li><b>Redo.</b> On a scene that already has a recording, Record becomes Redo. It asks whether to <b>Add to it</b> (the scene plays back so you can move another cutout or add more voice; this is how to move several cutouts with a mouse) or <b>Replace it</b>.</li>
     <li><b>Make video</b> (on an iPad, then 📷 Save to Photos and choose Save Video) makes one video of the whole story, or a separate video for each scene. Small is best for sharing and email; Standard and Best are sharper on a big screen. The size shown is a rough guide. <b>Save project</b> keeps a file you can open later and keep editing.</li>
@@ -347,17 +345,17 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
 </dialog>
 
 <div id="toast" role="status" hidden></div>
-<script src="vendor/jszip.js?v=1.4"></script>
-<script src="vendor/mp4-muxer.js?v=1.4"></script>
-<script src="vendor/pdf/pdf.min.js?v=1.4"></script>
-<script src="picture.js?v=1.4"></script>
-<script src="audio.js?v=1.4"></script>
-<script src="cut.js?v=1.4"></script>
-<script src="library/story-art.js?v=1.4"></script>
-<script src="library.js?v=1.4"></script>
-<script src="template.js?v=1.4"></script>
-<script src="weather.js?v=1.4"></script>
-<script src="stagefx.js?v=1.4"></script>
-<script src="app.js?v=1.4"></script>
+<script src="vendor/jszip.js?v=1.5"></script>
+<script src="vendor/mp4-muxer.js?v=1.5"></script>
+<script src="vendor/pdf/pdf.min.js?v=1.5"></script>
+<script src="picture.js?v=1.5"></script>
+<script src="audio.js?v=1.5"></script>
+<script src="cut.js?v=1.5"></script>
+<script src="library/story-art.js?v=1.5"></script>
+<script src="library.js?v=1.5"></script>
+<script src="template.js?v=1.5"></script>
+<script src="weather.js?v=1.5"></script>
+<script src="stagefx.js?v=1.5"></script>
+<script src="app.js?v=1.5"></script>
 </body>
 </html>

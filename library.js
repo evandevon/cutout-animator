@@ -176,14 +176,19 @@ const Library=(()=>{
   const $=id=>document.getElementById(id); let cat='People',onPick=null,backdrops=null;
   const tabNames=()=>CATS; // backdrops have their own library (opened from the Backdrop tab), with no character tabs
   function render(){ const tabs=$('libTabs'),grid=$('libGrid'),back=cat==='Backdrops'; tabs.innerHTML=''; tabs.hidden=back;
-    $('libTitle').textContent=back?'Backdrop library':'Library';
-    $('libHint').textContent=back?'Tap a backdrop for this scene.':'Tap as many as you like. They go straight onto the stage.';
+    $('libTitle').textContent=back?(picking?'Choose a backdrop for the new scene':'Backdrop library'):'Library';
+    $('libHint').textContent=back?(picking?'Tap a backdrop for the new scene.':'Drag a backdrop onto the stage to use it in this scene.'):'Drag cutouts onto the stage. Add as many as you like.';
     if(!back) for(const n of tabNames()){ const b=document.createElement('button'); b.textContent=n; b.className=n===cat?'on':''; b.setAttribute('aria-pressed',n===cat); b.onclick=()=>{ cat=n; render(); }; tabs.append(b); }
-    grid.innerHTML=''; grid.scrollTop=0; grid.classList.toggle('backs',cat==='Backdrops'); if(cat==='Backdrops'){ backdrops(grid,render); return; }
+    grid.innerHTML=''; grid.scrollTop=0; grid.classList.toggle('backs',cat==='Backdrops'); if(cat==='Backdrops'){ backdrops(grid,render,picking); return; }
     let story=null;
     for(const it of items.filter(i=>i.cat===cat)){ if(it.story&&it.story!==story){ story=it.story; const h=document.createElement('h3'); h.className='libStory'; h.textContent=it.story+' · '+it.genre; grid.append(h); }
-      const b=document.createElement('button'); b.className='libItem'; b.setAttribute('aria-label','Add '+it.name); const im=new Image(); im.alt=''; im.loading='lazy'; im.src=picOf(it); const s=document.createElement('span'); s.textContent=it.name; b.append(im,s); b.onclick=async()=>{ b.classList.add('added'); await onPick(it); }; grid.append(b); } }
+      const b=document.createElement('button'); b.className='libItem'; b.setAttribute('aria-label','Add '+it.name); const im=new Image(); im.alt=''; im.loading='lazy'; im.src=picOf(it); const s=document.createElement('span'); s.textContent=it.name; b.append(im,s); b.title='Drag it onto the stage'; drag(b,async(x,y)=>{ b.classList.add('added'); await onPick(it,{x,y}); }); grid.append(b); } }
   function open(c){ if(c==='Backdrops'&&backdrops) cat=c; else if(c&&tabNames().includes(c)) cat=c; else if(cat==='Backdrops') cat='People'; render(); $('libDlg').showModal(); }
-  function init(o){ onPick=o.onPick; backdrops=o.backdrops||null; $('libClose').onclick=()=>$('libDlg').close(); }
-  return {init,open,items,CATS,toCutout,storyBackdrops:ART.backdrops};
+  let drag=null,picking=null,pickDone=null;
+  function init(o){ onPick=o.onPick; drag=o.drag; backdrops=o.backdrops||null; $('libClose').onclick=()=>$('libDlg').close();
+    $('libDlg').addEventListener('close',()=>{ if(pickDone){ const f=pickDone; pickDone=null; picking=null; f(null); } }); }
+  /* Choosing the backdrop for a new scene: a tap chooses (it's what the user came to do). Resolves with the backdrop,
+     'photo' for a new photo, or null if they closed the library. */
+  function pickBackdrop(){ return new Promise(res=>{ picking=v=>{ const f=pickDone; pickDone=null; picking=null; $('libDlg').close(); f(v); }; pickDone=res; cat='Backdrops'; render(); $('libDlg').showModal(); }); }
+  return {init,open,pickBackdrop,items,CATS,toCutout,storyBackdrops:ART.backdrops};
 })();

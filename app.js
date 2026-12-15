@@ -462,7 +462,7 @@ function flip(){ const it=sel(); if(!it) return; if(mode==='setup') checkpoint()
 
 /* ---------- recording ---------- */
 const recTime=()=>Sound.audioCtx().currentTime-rec.t0;
-let stopAudio=null,voiceWanted=true,micOK=false,rafId=0,lastTick=0;
+let micSilent=false,stopAudio=null,voiceWanted=true,micOK=false,rafId=0,lastTick=0;
 async function preload(scene){ const assets=project.assets,map=new Map(); for(const r of Sound.refsFor(scene)){ try{ map.set(r,await Sound.buffer(r,assets)); }catch(e){ console.warn('sound',r,e); } } return r=>map.get(r)||null; }
 function mixNow(){ return project.mix; }
 /* While the microphone is recording, the background sound and music stay silent, so they can't play through the
@@ -480,7 +480,7 @@ async function startRecording(layer,again){
   stopPreview(); Sound.audioCtx(); Sound.wake(36000); selId=layer?selId:null; updateItemBar(); // speakers stay awake for the whole recording
   voiceWanted=$('voiceOn').checked; micOK=false;
   micHold=0; micPaused=false; clearTimeout(micBackT);
-  if(voiceWanted){ await micOn(); micOK=!!Sound.mic.stream; if(!micOK) toast("The microphone isn't available, so this recording has no voice."); }
+  if(voiceWanted){ micOK=await micReadyForRec(); if(micOK===null){ refreshAll(); return; } }
   else if(Sound.mic.stream){ Sound.micStop(); micUI(); } // no voice wanted: free the microphone so Windows doesn't mute the sounds
   mode='count'; setLive(true); $('countdown').hidden=false;
   if(micOK&&(scene.ambience||scene.music)) toast('Music and background sounds are off while you record, so they stay off your voice. Preview and the video include them.',4200);
@@ -532,7 +532,7 @@ function finishTake(){ Sound.wake(60,true);
   sample(t,1/60);
   for(const it of scene.items){ const tr=rec.tracks[it.id],p=live.get(it.id); if(tr&&p&&Math.abs(tr[tr.length-1][1]-p.x)+Math.abs(tr[tr.length-1][2]-p.y)>.05) tr.push(frame(t,p)); }
   checkpoint();
-  let voice=null; if(micOK){ const b=Sound.micTake(rec.t0); if(Sound.mic.lateBy>.05) console.warn('Microphone started '+Sound.mic.lateBy.toFixed(2)+'s late; padded with silence'); if(b){ const a=addAsset('audio',b,'Voice '+new Date().toLocaleTimeString()); voice={assetId:a.id,t:0}; } }
+  let voice=null; micSilent=false; if(micOK){ const b=Sound.micTake(rec.t0); micSilent=t>1.5&&(!b||Sound.mic.heard<.0005); if(Sound.mic.lateBy>.05) console.warn('Microphone started '+Sound.mic.lateBy.toFixed(2)+'s late; padded with silence'); if(b){ const a=addAsset('audio',b,'Voice '+new Date().toLocaleTimeString()); voice={assetId:a.id,t:0}; } }
   if(rec.layer&&scene.take){
     const old=scene.take, tracks={...old.tracks};
     for(const id of Object.keys(rec.tracks)){ const T=rec.over[id]??0; tracks[id]=(old.tracks[id]||[]).filter(f=>f[0]<T).concat(rec.tracks[id]); }
@@ -545,6 +545,8 @@ async function stopRecording(){ if(mode==='count') return; if(mode!=='rec') retu
   if(!layer&&t<2){ // a very short recording is usually an accidental tap on Stop
     const v=await ask('That was only '+Math.max(.1,t).toFixed(1)+' seconds','The video of this scene would be that short too.',[['Keep it','keep'],['Try again','again','primary']]);
     if(v==='again'&&mode==='setup'){ undo(); startRecording(false,true); return; } }
+  if(micSilent){ micSilent=false; // the microphone was open but gave nothing but silence
+    await ask('🎤 No sound came from the microphone','The movements were saved, but the voice recording is silent. Check nothing is covering the microphone and no other app (a call, FaceTime, Siri) is using it, and see if the level meter moves when you talk. Then tap Redo, or Add to it, to record the voice again.',[['OK',1,'primary']]); }
   toast('Recorded! Press Preview to watch it.'); }
 async function nextScene(){ if(mode!=='rec'||!nextOpen()) return; const i=project.scenes.indexOf(cur()); finishTake(); const n=project.scenes[i+1]; curId=n.id; selId=null; mode='count'; const buf=await preload(n); renderScenes(); showScript(); renderPads(); beginTake(n,false,buf); }
 function showScript(){ const s=cur(),a=(mode==='rec'||mode==='count')&&s.script&&project.assets[s.script],v=$('scriptView'); v.hidden=!a; if(a){ if(!a.__u) a.__u=URL.createObjectURL(a.blob); $('scriptImg').src=a.__u; } }
@@ -557,6 +559,17 @@ function micUI(msg){ const on=!!Sound.mic.stream||micPaused,want=$('voiceOn').ch
 async function micList(){ if(!navigator.mediaDevices||!navigator.mediaDevices.enumerateDevices) return; const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput'&&d.deviceId!=='default'&&d.deviceId!=='communications'), active=Sound.mic.stream&&Sound.mic.stream.getAudioTracks()[0]?.getSettings().deviceId;
   for(const s of [$('micSel'),$('sfxMicSel')]){ s.innerHTML=''; ds.forEach((d,i)=>{ const o=document.createElement('option'); o.value=d.deviceId; o.textContent=d.label||'Microphone '+(i+1); s.append(o); }); if(active&&ds.some(d=>d.deviceId===active)) s.value=active; }
   $('micSel').hidden=!Sound.mic.stream||ds.length<2; $('sfxMicWrap').hidden=!Sound.mic.stream||!ds.length; }
+/* Before recording a voice, make sure the microphone really works: open it, and if it's missing, blocked or has gone
+   quiet (iPads can drop it after a call, Siri or another app), try once more, then say so plainly and let the user
+   choose: try again, record without a voice, or cancel. Returns true, false (no voice) or null (cancelled). */
+const micLive=()=>{ const t=Sound.mic.stream&&Sound.mic.stream.getAudioTracks()[0]; return !!t&&t.readyState==='live'&&!t.muted&&t.enabled; };
+async function micReadyForRec(){
+  for(;;){ let why=''; try{ if(Sound.mic.stream&&!micLive()) Sound.micStop(); await Sound.micStart(micPref()); }catch(e){ why=e&&e.name; }
+    if(!micLive()){ Sound.micStop(); await new Promise(r=>setTimeout(r,300)); try{ await Sound.micStart(micPref()); }catch(e){ why=e&&e.name; } }
+    micUI(); if(micLive()) return true;
+    const blocked=why==='NotAllowedError'||why==='SecurityError';
+    const v=await ask("🎤 The microphone isn't working",blocked?'This website isn\'t allowed to use the microphone. On an iPad: Settings › Apps › Safari (or Chrome) › Microphone › Allow, then come back and tap Try again.':'No microphone could be found, or another app is using it (a call, FaceTime, Siri or a recording app). Close the other app, then tap Try again.',[['Cancel',null],['Record without voice','no'],['Try again','again','primary']]);
+    if(v==='no') return false; if(!v) return null; } }
 async function micOn(){ if(!$('voiceOn').checked) return; try{ await Sound.micStart(micPref()); micUI(); await micList(); }catch(e){ console.warn(e); micUI(e.name==='NotAllowedError'?'Microphone is blocked in the browser settings':"Can't find a microphone"); } }
 /* Holding the microphone open makes Windows treat the browser as a phone call, and many laptops then mute
    or turn down every other sound. The always-on level meter can be switched off in the menu. */
@@ -671,8 +684,28 @@ function tick(now){
    has already opened the menu, so the menu never opens twice or pops up in the middle of a drag. */
 let lastPtr='mouse'; document.addEventListener('pointerdown',e=>{ lastPtr=e.pointerType||'mouse'; },true);
 const realRightClick=e=>(e.pointerType||lastPtr)==='mouse';
+/* Drag a thumbnail onto the stage to use it. Tapping does nothing but say so: cutouts and backdrops only change on purpose.
+   Mouse: press and move. Touch: rest a finger on it for a moment (it lifts), then slide it to the stage; a quick swipe
+   still scrolls the list. Holding still a bit longer opens the hold menu (Edit/Delete) as before. A keyboard (Enter) still adds. */
+function dragToStage(el,drop,ok=()=>mode==='setup'){ let st=null;
+  const end=()=>{ if(!st) return; clearTimeout(st.lift); el.classList.remove('lifted'); if(st.g) st.g.remove(); document.body.classList.remove('dragOut'); $('stageWrap').classList.remove('dropOk'); const d=el.closest('dialog'); if(d) d.classList.remove('dragging'); st=null; };
+  const over=e=>{ const r=cv.getBoundingClientRect(); return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom; };
+  const begin=e=>{ st.drag=true; el.classList.remove('lifted'); clearTimeout(st.lift); const d=el.closest('dialog'); if(d) d.classList.add('dragging'); document.body.classList.add('dragOut');
+    const src=el.querySelector('img,canvas'),g=document.createElement('div'); g.className='dragGhost'; if(src&&src.tagName==='IMG'){ const i=new Image(); i.src=src.currentSrc||src.src; g.append(i); } else if(src){ const c=document.createElement('canvas'); c.width=src.width; c.height=src.height; c.getContext('2d').drawImage(src,0,0); g.append(c); }
+    (d||document.body).append(g); st.g=g; };
+  const move=e=>{ if(!st||e.pointerId!==st.id) return; const dx=e.clientX-st.x,dy=e.clientY-st.y;
+    if(!st.drag){ if(Math.hypot(dx,dy)<(st.touch?10:6)) return; if(st.touch&&!st.lifted){ end(); return; } begin(e); } // a touch that moves before it lifts is a scroll
+    st.g.style.transform=`translate(${e.clientX}px,${e.clientY}px)`; $('stageWrap').classList.toggle('dropOk',over(e)); };
+  el.addEventListener('pointerdown',e=>{ if(e.button>0||!ok()) return; end(); st={id:e.pointerId,x:e.clientX,y:e.clientY,touch:e.pointerType!=='mouse',lifted:false,drag:false};
+    if(st.touch) st.lift=setTimeout(()=>{ if(st&&!st.drag){ st.lifted=true; el.classList.add('lifted'); try{ el.setPointerCapture(st.id); }catch(_){} } },170); else try{ el.setPointerCapture(e.pointerId); }catch(_){} });
+  el.addEventListener('touchmove',e=>{ if(st&&(st.lifted||st.drag)) e.preventDefault(); },{passive:false}); // a lifted thumbnail moves, the list doesn't scroll
+  el.addEventListener('pointermove',move);
+  el.addEventListener('pointerup',e=>{ if(!st||e.pointerId!==st.id) return; const was=st; if(was.drag&&over(e)){ const [x,y]=world(e); end(); drop(x,y); } else { end(); if(!was.drag&&!(Date.now()-(el.__held||0)<1200)) toast('Drag it onto the stage to use it.',1600); } });
+  el.addEventListener('pointercancel',end);
+  el.addEventListener('click',e=>{ if(e.detail===0&&ok()) drop(W/2,H*.6); }); // Enter or Space on a focused thumbnail
+  el.addEventListener('contextmenu',e=>{ if(st&&st.touch) e.preventDefault(); }); }
 function holdMenu(el,open,when=()=>mode==='setup'){ let t=0,x0=0,y0=0,fired=0;
-  const go=()=>{ if(Date.now()-fired<800) return; fired=Date.now(); el.classList.remove('holding'); try{ navigator.vibrate&&navigator.vibrate(15); }catch(_){} open(); };
+  const go=()=>{ if(Date.now()-fired<800) return; fired=Date.now(); el.__held=fired; el.classList.remove('holding'); try{ navigator.vibrate&&navigator.vibrate(15); }catch(_){} open(); };
   const end=()=>{ clearTimeout(t); el.classList.remove('holding'); };
   el.addEventListener('pointerdown',e=>{ if(e.button>0||!when()) return; x0=e.clientX; y0=e.clientY; el.classList.add('holding'); clearTimeout(t); t=setTimeout(go,480); });
   el.addEventListener('pointermove',e=>{ if(Math.hypot(e.clientX-x0,e.clientY-y0)>10) end(); });
@@ -693,14 +726,15 @@ async function padMenu(r){ const can=r.startsWith('asset:'),v=await ask(padName(
 function thumbURL(a){ return a.__u||(a.__u=URL.createObjectURL(a.blob)); }
 function renderCast(){ const box=$('castList'); box.innerHTML=''; for(const id of project.cast){ const a=project.assets[id]; if(!a) continue; const b=document.createElement('button'); b.className='thumb'; b.setAttribute('aria-label','Put '+(a.name||'cutout')+' on stage'); const im=new Image(); im.src=thumbURL(a); im.alt=''; b.append(im);
     if(a.opacity!=null&&a.opacity<1){ im.style.opacity=Math.max(.3,a.opacity); const g=document.createElement('span'); g.className='ghost'; g.textContent='👻'; g.title=Math.round((1-a.opacity)*100)+'% see-through'; b.append(g); b.setAttribute('aria-label',b.getAttribute('aria-label')+', '+g.title); }
-    b.title='Tap to put it on stage. Hold for Edit and Delete.'; holdMenu(b,()=>cutoutMenu(id));
-    b.onclick=()=>{ if(mode!=='setup') return; checkpoint(); placeCutout(a); updateItemBar(); refreshHint(); dirty(); }; box.append(b); } refreshHint(); }
+    b.title='Drag it onto the stage. Hold for Edit and Delete.'; holdMenu(b,()=>cutoutMenu(id));
+    dragToStage(b,(x,y)=>{ checkpoint(); const it=placeCutout(a); it.x=x; it.y=y; updateItemBar(); refreshHint(); dirty(); }); box.append(b); } refreshHint(); }
 function refreshHint(){} // the empty-stage prompt is gone: the library and ＋ New scene cover it
-function renderBack(box=$('backList'),after){ const sc=cur(); box.innerHTML='';
+function renderBack(box=$('backList'),after,pick){ const sc=cur(); box.innerHTML=''; // pick: choosing for a new scene, so a tap chooses
   const add=(label,bd,paint,del)=>{ const b=document.createElement('button'); b.className='thumb'; const same=JSON.stringify(sc.backdrop)===JSON.stringify(bd); b.classList.toggle('on',same); b.setAttribute('aria-pressed',same); paint(b); const l=document.createElement('span'); l.className='lab'; l.textContent=label; b.append(l);
-    if(del){ b.title='Tap to use it. Hold to delete it.'; holdMenu(b,del,()=>true); }
-    b.onclick=()=>{ checkpoint(); cur().backdrop=bd; renderBack(); if(after) after(); dirty(); }; box.append(b); };
-  for(const id of project.backdrops){ const a=project.assets[id]; if(!a) continue; add(a.name||'Photo',{type:'asset',id},b=>{ const im=new Image(); im.src=thumbURL(a); im.alt=''; b.append(im); },()=>backdropMenu(id,()=>{ if(box!==$('backList')) renderBack(box,after); })); }
+    const use=()=>{ checkpoint(); cur().backdrop=bd; renderBack(); if(after) after(); dirty(); };
+    if(pick){ b.onclick=()=>pick(bd); } else { b.title=del?'Drag it onto the stage. Hold to delete it.':'Drag it onto the stage.'; dragToStage(b,use); }
+    if(del) holdMenu(b,del,()=>true); box.append(b); };
+  for(const id of project.backdrops){ const a=project.assets[id]; if(!a) continue; add(a.name||'Photo',{type:'asset',id},b=>{ const im=new Image(); im.src=thumbURL(a); im.alt=''; b.append(im); },()=>backdropMenu(id,()=>{ if(box!==$('backList')) renderBack(box,after,pick); })); }
   for(const id in PRESETS) add(PRESETS[id].name,{type:'preset',id},b=>{ const c=document.createElement('canvas'); c.width=160;c.height=90; const g=c.getContext('2d'); g.scale(160/W,90/H); drawBackdrop(g,{type:'preset',id}); b.append(c); });
   if(sc.backdrop.type==='color'&&box===$('backList')) $('backColor').value=sc.backdrop.color;
 }
@@ -808,8 +842,10 @@ function showCurrentScene(){ const on=$('sceneList').querySelector('.scene.on');
 function continueStory(){ if(mode!=='setup') return; checkpoint(); const prev=cur(),end=prev.take?clipOf(prev).b:0,n=blankScene(project.scenes.length+1); n.backdrop={...prev.backdrop}; n.ambience=prev.ambience; n.music=prev.music; for(const k of ['shadow','tod','sea']) if(prev[k]!=null) n[k]=prev[k]; n.pads=[...(prev.pads||[])]; const ids=new Map(prev.items.map(i=>[i.id,uid()])); n.items=prev.items.map(it=>{ const q=poseAt(it,prev.take,end); return {id:ids.get(it.id),...(it.link&&ids.has(it.link)?{link:ids.get(it.link)}:{}),assetId:it.assetId,x:q.x,y:q.y,s:q.s,r:q.r,flip:!!q.flip,anim:it.anim||null,fixed:!!it.fixed,...(it.loop?{loop:JSON.parse(JSON.stringify(it.loop))}:{})}; }); project.scenes.splice(project.scenes.indexOf(prev)+1,0,n); curId=n.id; selId=null; refreshAll(); showCurrentScene(); dirty(); toast('New scene: carry on from where the last one finished.'); }
 /* A new scene: from filled-in templates (scanned), or blank, then straight into the library to choose a backdrop and characters. */
 async function newScene(){ if(mode!=='setup') return;
-  const how=await ask('New scene','How do you want to make it?',[['📄 New scene from template','tpl','primary'],['⬜ New blank scene','blank'],['Cancel',null]]);
-  if(how==='tpl') Template.open(); else if(how==='blank'){ addScene(); Library.open('Backdrops'); } }
+  const how=await ask('New scene','How do you want to make it?',[['🖼️ Choose a backdrop','pick','primary'],['📷 Take a photo for a new backdrop','photo'],['📄 From filled-in templates','tpl'],['Cancel',null]]);
+  if(how==='tpl') return Template.open();
+  const bd=how==='pick'?await Library.pickBackdrop():how; if(!bd) return; // closed without choosing: no new scene
+  addScene(); if(bd==='photo') Cut.open('backdrop'); else { cur().backdrop=bd; refreshAll(); showCurrentScene(); dirty(); } }
 function addScene(){ if(mode!=='setup') return; checkpoint(); const n=blankScene(project.scenes.length+1); if(cur().shadow) n.shadow=true; project.scenes.push(n); curId=n.id; selId=null; refreshAll(); showCurrentScene(); dirty(); }
 function updateItemBar(){ const it=sel(); $('itemBar').hidden=!it||mode!=='setup'; if(it){ $('itEdge').classList.toggle('on',!!it.edge); $('itEdge').setAttribute('aria-pressed',!!it.edge); { const L=$('itLight'); L.classList.toggle('on',!!it.light); L.setAttribute('aria-pressed',!!it.light); } { const f=$('itFixed'); f.classList.toggle('on',!!it.fixed); f.setAttribute('aria-pressed',!!it.fixed); const l=$('itLink'),m=it.link&&cur().items.find(i=>i.id===it.link); l.classList.toggle('on',!!m); l.innerHTML=m?'🔗<span class="lab2"> Unstick</span>':'🔗<span class="lab2"> Stick to…</span>'; l.setAttribute('aria-label',m?'Stuck to '+nameOf(m)+'. Press to unstick':'Stick to another cutout'); l.title=m?'Stuck to '+nameOf(m)+'. Press to unstick.':'Make this follow another cutout'; } document.querySelectorAll('[data-anim]').forEach(b=>{ const on=it.anim===b.dataset.anim; b.classList.toggle('on',on); b.setAttribute('aria-pressed',on); }); const l=$('itLoop'),has=!!it.loop; $('itLoopRedo').hidden=!has; l.innerHTML=has?(it.loop.on?'🔁<span class="lab2"> Move: on</span>':'🔁<span class="lab2"> Move: off</span>'):'🔁<span class="lab2"> Teach a move</span>'; l.classList.toggle('on',has&&it.loop.on); l.setAttribute('aria-label',has?(it.loop.on?'Looping move is on':'Looping move is off'):'Teach a looping move'); } }
 function refreshTransport(){ const s=cur(),any=project.scenes.some(x=>x.take); $('playBtn').hidden=false; $('recBtn').lastChild.textContent=s.take?' Redo':' Record'; }
@@ -836,7 +872,7 @@ function usedAssets(){ const u=new Set([...project.cast,...project.backdrops,...
 async function saveProject(){ if(!await needName('save it')) return; toast('Saving…',60000); const z=new JSZip(),meta={},used=usedAssets();
   for(const id of used){ const a=project.assets[id]; if(!a) continue; const file='assets/'+id+'.'+extOf(a.blob); z.file(file,a.blob); meta[id]={id,mine:a.mine,libId:a.libId,kind:a.kind,name:a.name,w:a.w,h:a.h,file,type:a.blob.type,libPath:a.libPath,userSound:a.userSound,src:a.src,opacity:a.opacity}; }
   const {assets,...rest}=project; z.file('project.json',JSON.stringify({app:'cutout-animator',...rest,assets:meta}));
-  const blob=await z.generateAsync({type:'blob',compression:'STORE'}); const d=new Date(),st=d.toISOString().slice(0,10)+'_'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0');
+  const blob=await z.generateAsync({type:'blob',compression:'STORE'}); const d=new Date(),st=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+'_'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0');
   const name=safeName()+'_'+st+'.cutz'; toast('',1);
   /* iPads and iPhones: a download link is ignored by Chrome, and Safari tucks it away in Files › Downloads. The share menu's
      Save to Files lets you pick the folder. It needs a fresh tap (packing the project can take a while), hence the button. */
@@ -1029,20 +1065,21 @@ function wire(){
     onCutout:async(blob,w,h,info)=>{ checkpoint(); const n=project.cast.length+1,a=addAsset('cutout',blob,'Cutout '+n,w,h); if(info&&info.opacity<.999) a.opacity=Math.round(info.opacity*100)/100; await keepSource(a,info); await loadImg(a); project.cast.push(a.id); placeCutout(a); renderCast(); updateItemBar(); dirty(); },
     onBackdrop:async(blob,w,h)=>{ checkpoint(); const a=addAsset('backdrop',blob,'Photo '+(project.backdrops.length+1),w,h); await loadImg(a); project.backdrops.push(a.id); cur().backdrop={type:'asset',id:a.id}; renderBack(); dirty(); }});
   Template.init({toast,onAdd:importSheets,hasStoryCast:()=>!!(project.storyCast||[]).some(x=>x&&project.assets[x.assetId])});
-  Library.init({backdrops:(grid,redraw)=>{ const g=document.createElement('div'); g.className='grid wideThumbs'; grid.append(g);
-      const ph=document.createElement('button'); ph.className='thumb libPhoto'; ph.innerHTML='<span class="big">📷</span><span class="lab">Use a photo or drawing</span>'; ph.onclick=()=>{ $('libDlg').close(); Cut.open('backdrop'); };
-      renderBack(g,redraw); g.prepend(ph);
+  Library.init({drag:dragToStage,backdrops:(grid,redraw,pick)=>{ const g=document.createElement('div'); g.className='grid wideThumbs'; grid.append(g);
+      const ph=document.createElement('button'); ph.className='thumb libPhoto'; ph.innerHTML='<span class="big">📷</span><span class="lab">Use a photo or drawing</span>'; ph.onclick=()=>{ $('libDlg').close(); if(pick) pick('photo'); else Cut.open('backdrop'); };
+      renderBack(g,redraw,pick); g.prepend(ph);
       // the backdrops from the example story templates, grouped by story; picking one adds it to this project's backdrops
       let story=null,sg=null;
       for(const bd of Library.storyBackdrops){ if(bd.story!==story){ story=bd.story; const h=document.createElement('h3'); h.className='libStory'; h.textContent=bd.story+' · '+bd.genre; sg=document.createElement('div'); sg.className='grid wideThumbs'; grid.append(h,sg); }
         const have=Object.values(project.assets).find(x=>x.libId===bd.id&&x.kind==='backdrop'),on=have&&cur().backdrop.type==='asset'&&cur().backdrop.id===have.id;
         const b=document.createElement('button'); b.className='thumb'+(on?' on':''); b.title=bd.name; const im=new Image(); im.alt=''; im.loading='lazy'; im.src=bd.thumb; const l=document.createElement('span'); l.className='lab'; l.textContent=bd.name; b.append(im,l);
-        b.onclick=async()=>{ let a=Object.values(project.assets).find(x=>x.libId===bd.id&&x.kind==='backdrop');
-          if(!a){ try{ const q=await fetch(bd.file); if(!q.ok) throw 0; a=addAsset('backdrop',await q.blob(),bd.name,W,H); a.libId=bd.id; await loadImg(a); }catch(_){ toast('Could not load that backdrop. Check the internet connection.'); return; } }
-          if(!project.backdrops.includes(a.id)) project.backdrops.push(a.id);
-          checkpoint(); cur().backdrop={type:'asset',id:a.id}; renderBack(); redraw(); dirty(); };
+        const get=async()=>{ let a=Object.values(project.assets).find(x=>x.libId===bd.id&&x.kind==='backdrop');
+          if(!a){ try{ const q=await fetch(bd.file); if(!q.ok) throw 0; a=addAsset('backdrop',await q.blob(),bd.name,W,H); a.libId=bd.id; await loadImg(a); }catch(_){ toast('Could not load that backdrop. Check the internet connection.'); return null; } }
+          if(!project.backdrops.includes(a.id)) project.backdrops.push(a.id); return {type:'asset',id:a.id}; };
+        if(pick) b.onclick=async()=>{ const d=await get(); if(d) pick(d); };
+        else { b.title='Drag it onto the stage.'; dragToStage(b,async()=>{ const d=await get(); if(!d) return; checkpoint(); cur().backdrop=d; renderBack(); redraw(); dirty(); }); }
         sg.append(b); } },
-    onPick:async item=>{ checkpoint(); let a=Object.values(project.assets).find(x=>x.libId===item.id&&x.kind==='cutout'); if(!a){ const c=await Library.toCutout(item); a=addAsset('cutout',c.blob,item.name,c.w,c.h); a.libId=item.id; await loadImg(a); } if(!project.cast.includes(a.id)) project.cast.push(a.id); const it=placeCutout(a); it.anim=item.anim||(item.alive?'sway':null); if(item.scenery) it.fixed=true; updateItemBar(); renderCast(); updateItemBar(); dirty(); toast(item.name+' added to the stage.',1500); }});
+    onPick:async(item,at)=>{ checkpoint(); let a=Object.values(project.assets).find(x=>x.libId===item.id&&x.kind==='cutout'); if(!a){ const c=await Library.toCutout(item); a=addAsset('cutout',c.blob,item.name,c.w,c.h); a.libId=item.id; await loadImg(a); } if(!project.cast.includes(a.id)) project.cast.push(a.id); const it=placeCutout(a); if(at){ it.x=at.x; it.y=at.y; } it.anim=item.anim||(item.alive?'sway':null); if(item.scenery) it.fixed=true; updateItemBar(); renderCast(); updateItemBar(); dirty(); toast(item.name+' added to the stage.',1500); }});
   $('addLibrary').onclick=()=>Library.open(); $('addBackLib').onclick=()=>Library.open('Backdrops');
   /* The app always fills the window: pinches and double-taps never zoom the page (iPad Safari ignores the viewport's
    user-scalable=no, so its own gesture events are stopped too). Pinching a cutout on the stage still resizes the cutout.
@@ -1098,7 +1135,10 @@ function wire(){
   const reorder=d=>{ const s=cur(),i=s.items.findIndex(x=>x.id===selId); if(i<0) return; const j=clamp(i+d,0,s.items.length-1); if(i===j) return; checkpoint(); const [m]=s.items.splice(i,1); s.items.splice(j,0,m); dirty(); };
   $('itFwd').onclick=()=>reorder(1); $('itBack').onclick=()=>reorder(-1);
   $('itDup').onclick=()=>{ const it=sel(); if(!it) return; checkpoint(); const n={...it,id:uid(),x:it.x+40,y:it.y+30}; cur().items.push(n); selId=n.id; dirty(); };
-  const removeSel=()=>{ const it=sel(); if(!it) return; checkpoint(); const s=cur(); unstickFrom(s,[it.id]); s.items=s.items.filter(x=>x.id!==it.id); if(s.take) delete s.take.tracks[it.id]; selId=null; updateItemBar(); refreshHint(); dirty(); };
+  const removeSel=async()=>{ const it=sel(); if(!it) return;
+    if(cur().take){ const nm=(project.assets[it.assetId]||{}).name||'this cutout'; // after recording, removing takes it out of the whole recording
+      const v=await ask('Remove '+nm+' from the whole recording?','It disappears from this scene from start to finish, in Preview and the video. To have it leave partway through instead, tap ＋ Add to it and drag it off the stage at the right moment. Undo brings it back.',[['Cancel',null],['Remove','y','danger']]); if(!v||sel()!==it) return; }
+    checkpoint(); const s=cur(); unstickFrom(s,[it.id]); s.items=s.items.filter(x=>x.id!==it.id); if(s.take) delete s.take.tracks[it.id]; selId=null; updateItemBar(); refreshHint(); dirty(); };
   $('itDel').onclick=removeSel;
   $('undoBtn').onclick=undo; $('redoBtn').onclick=redo;
   document.querySelector('.railUndo').onclick=undo; document.querySelector('.railRedo').onclick=redo;
