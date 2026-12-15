@@ -304,3 +304,6 @@ body[data-drawer].dragOut #side{visibility:hidden}
 .bdTools{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center}
 .bdRow{display:flex;align-items:center;gap:.5rem;flex:1 1 16rem;font-weight:700}
 .bdBtns{display:flex;gap:.5rem;flex-wrap:wrap}
+
+.noiseRow{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}.noiseRow .hint{margin:0;flex:1 1 8rem}
+#audioDlg .check{flex-wrap:wrap}#audioDlg .check input{flex:none}#audioDlg .check small{flex-basis:100%;padding-left:2.4rem;font-weight:400;color:var(--muted);font-size:.8rem}

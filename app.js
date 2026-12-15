@@ -575,6 +575,15 @@ async function micReadyForRec(){
     const blocked=why==='NotAllowedError'||why==='SecurityError';
     const v=await ask("🎤 The microphone isn't working",blocked?'This website isn\'t allowed to use the microphone. On an iPad: Settings › Apps › Safari (or Chrome) › Microphone › Allow, then come back and tap Try again.':'No microphone could be found, or another app is using it (a call, FaceTime, Siri or a recording app). Close the other app, then tap Try again.',[['Cancel',null],['Record without voice','no'],['Try again','again','primary']]);
     if(v==='no') return false; if(!v) return null; } }
+function noiseInfo(){ const P=project.noise; $('noiseInfo').textContent=P?'✓ Noise sample saved with this project'+(P.when?' ('+new Date(P.when).toLocaleDateString()+')':'')+'.':'No noise sample yet.'; $('noiseClear').hidden=!P; }
+async function recordNoise(){ if(mode!=='setup') return; const b=$('noiseRec'); b.disabled=true;
+  try{ const ok=await micReadyForRec(); if(!ok){ return; } await Sound.micReady(); Sound.micCollect();
+    for(const n of [3,2,1]){ b.textContent='🤫 Shh… listening '+n; await new Promise(r=>setTimeout(r,1000)); }
+    const raw=Sound.micRaw(); if(!raw||raw.length<Sound.audioCtx().sampleRate){ toast("Nothing came from the microphone. Try again.",3000); return; }
+    const pk=raw.reduce((m,v)=>Math.max(m,Math.abs(v)),0); if(pk<.0002){ toast("The microphone heard nothing at all. Check it's working, then try again.",3500); return; }
+    const P=Sound.noiseProfile(raw); if(!P){ toast('That was too short. Try again.',2500); return; }
+    P.when=Date.now(); project.noise=P; Sound.setNoise(P); $('denoiseToggle').checked=true; try{ localStorage.setItem('ca-denoise','1'); }catch(_){} Sound.setDenoise(true); noiseInfo(); dirty(); toast('Noise sample saved. Press Preview to hear the difference.',3000); }
+  finally{ b.disabled=false; b.textContent='🎙️ Record a noise sample'; if(!keepMic()){ Sound.micStop(); micUI(); } } }
 async function micOn(){ if(!$('voiceOn').checked) return; try{ await Sound.micStart(micPref()); micUI(); await micList(); }catch(e){ console.warn(e); micUI(e.name==='NotAllowedError'?'Microphone is blocked in the browser settings':"Can't find a microphone"); } }
 /* Holding the microphone open makes Windows treat the browser as a phone call, and many laptops then mute
    or turn down every other sound. The always-on level meter can be switched off in the menu. */
@@ -948,7 +957,7 @@ async function openProject(file){ toast('Opening '+file.name+'…',60000); let s
       :stage==='project'?`"${file.name}" is a zip file, but not a Cutout Animator project.`
       :`"${file.name}" is a project, but something in it couldn't be opened (${(e&&e.message)||e}).`;
     toast(msg,9000); } }
-async function adopt(p){ imgs.clear(); hitMaps.clear(); p.assets=cleanAssets(p.assets||{}); p.mix=p.mix||{voice:1,ambience:.5,music:.4,fx:1}; project=p; curId=p.curId&&p.scenes.find(s=>s.id===p.curId)?p.curId:p.scenes[0].id; delete project.curId; delete project.savedAt; project.pads=project.pads||[]; for(const s of project.scenes) if(!s.pads) s.pads=[...project.pads]; /* older projects showed every button on every scene */ for(const s of project.scenes) for(const i of s.items) if(i.alive){ i.anim='sway'; delete i.alive; } selId=null; for(const a of Object.values(project.assets)) if(a.kind!=='audio'){ try{ await loadImg(a); }catch(_){ } } }
+async function adopt(p){ imgs.clear(); hitMaps.clear(); p.assets=cleanAssets(p.assets||{}); p.mix=p.mix||{voice:1,ambience:.5,music:.4,fx:1}; project=p; curId=p.curId&&p.scenes.find(s=>s.id===p.curId)?p.curId:p.scenes[0].id; delete project.curId; delete project.savedAt; Sound.setNoise(project.noise); project.pads=project.pads||[]; for(const s of project.scenes) if(!s.pads) s.pads=[...project.pads]; /* older projects showed every button on every scene */ for(const s of project.scenes) for(const i of s.items) if(i.alive){ i.anim='sway'; delete i.alive; } selId=null; for(const a of Object.values(project.assets)) if(a.kind!=='audio'){ try{ await loadImg(a); }catch(_){ } } }
 
 /* ---------- video export ---------- */
 async function mixAll(scenes,total){ const sr=48000,off=new OfflineAudioContext(2,Math.max(1,Math.ceil(total*sr)),sr); let at=0; for(const s of scenes){ const buf=await preload(s),cl=clipOf(s); Sound.schedule(off,Sound.master(off),s,at,buf,project.mix,{dur:cl.len,withTake:true,from:cl.a}); at+=cl.len; } return off.startRendering(); }
@@ -1166,6 +1175,9 @@ function wire(){
   document.addEventListener('touchmove',e=>{ if(e.touches.length>1) e.preventDefault(); },{passive:false});
   window.addEventListener('wheel',e=>{ if(e.ctrlKey) e.preventDefault(); },{passive:false}); // trackpad pinch on laptops
   const pref=(k,v)=>{ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(_){ return null; } };
+  /* background noise removal: a setting on this iPad; the noise sample belongs to the project (it's the room it was recorded in) */
+  Sound.setDenoise(pref('ca-denoise')==='1'); $('denoiseToggle').checked=Sound.denoise; $('denoiseToggle').onchange=e=>{ pref('ca-denoise',e.target.checked?'1':'0'); Sound.setDenoise(e.target.checked); };
+  $('noiseRec').onclick=recordNoise; $('noiseClear').onclick=()=>{ delete project.noise; Sound.setNoise(null); noiseInfo(); dirty(); };
   Sound.setGate(pref('ca-gate')!=='0'); $('gateToggle').checked=Sound.gate; $('gateToggle').onchange=e=>{ pref('ca-gate',e.target.checked?'1':'0'); Sound.setGate(e.target.checked); };
   Sound.setAec(pref('ca-aec')==='1'); $('aecToggle').checked=Sound.aec;
   $('aecToggle').onchange=async e=>{ pref('ca-aec',e.target.checked?'1':''); Sound.setAec(e.target.checked); if(Sound.mic.stream){ Sound.micStop(); await micOn(); } };
@@ -1177,7 +1189,7 @@ function wire(){
   $('menuBtn').addEventListener('click',fillOut);
   const setLib=v=>{ $('sfxLibWrap').hidden=!v; $('libToggle').checked=v; try{ localStorage.setItem('ca-sfxlib',v?'1':''); }catch(_){} if(!v) stopLibPreview(); };
   try{ setLib(localStorage.getItem('ca-sfxlib')==='1'); }catch(_){ setLib(false); } $('libToggle').onchange=e=>setLib(e.target.checked);
-  $('audioBtn').onclick=()=>$('audioDlg').showModal(); $('audioClose').onclick=()=>$('audioDlg').close();
+  $('audioBtn').onclick=()=>{ noiseInfo(); $('audioDlg').showModal(); }; $('audioClose').onclick=()=>$('audioDlg').close();
   const fs=document.documentElement; if(!fs.requestFullscreen) $('fsBtn').hidden=true; $('fsBtn').onclick=()=>{ $('menuDlg').close(); document.fullscreenElement?document.exitFullscreen():fs.requestFullscreen().catch(()=>{}); };
   $('addDrawing').onclick=()=>Cut.open('cutout'); $('addBackdrop').onclick=()=>Cut.open('backdrop'); $('addWords').onclick=addWords;
   $('backColor').oninput=e=>{ cur().backdrop={type:'color',color:e.target.value}; renderBack(); dirty(); }; $('backColor').onchange=()=>{};

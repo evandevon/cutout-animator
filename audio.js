@@ -113,7 +113,7 @@ const Sound = (() => {
 
   /* Echo cancelling is off by default: on Windows it makes the browser a "phone call", and many
      laptops then turn the speakers right down (or send sound only to headphones). */
-  const S={aec:false,sink:'',gate:true};
+  const S={aec:false,sink:'',gate:true,denoise:false,noise:null};
   let ctx=null;
   /* Keep the speakers awake. Many speakers (Bluetooth, HDMI/TV, USB, and some laptop sound chips) switch off after a few
      seconds of silence and take up to a second to wake, so the first moment of a recording or preview went missing.
@@ -239,11 +239,41 @@ const Sound = (() => {
   }
   /* A voice as it should be heard: with hiss clean-up when that's switched on, otherwise exactly as recorded.
      The cleaned copy is made once per recording and kept, so switching back and forth is instant. */
-  const hushed=new WeakMap();
-  function voiceBuf(b){ if(!b||!S.gate) return b; let h=hushed.get(b); if(h) return h;
+  const hushed=new WeakMap(); let noiseVer=0;
+  function voiceBuf(b){ if(!b||(!S.gate&&!S.denoise)) return b; const key=(S.gate?'g':'')+(S.denoise?'n'+noiseVer:'');
+    let m=hushed.get(b); if(!m) hushed.set(b,m=new Map()); let h=m.get(key); if(h) return h;
     try{ h=new AudioBuffer({length:b.length,numberOfChannels:b.numberOfChannels,sampleRate:b.sampleRate}); }catch(_){ h=audioCtx().createBuffer(b.numberOfChannels,b.length,b.sampleRate); }
-    for(let ch=0;ch<b.numberOfChannels;ch++){ const d=hush(b.getChannelData(ch).slice(),b.sampleRate); h.getChannelData(ch).set(d); }
-    hushed.set(b,h); return h; }
+    for(let ch=0;ch<b.numberOfChannels;ch++){ let d=b.getChannelData(ch).slice(); if(S.denoise) d=denoise(d,b.sampleRate); if(S.gate) d=hush(d,b.sampleRate); h.getChannelData(ch).set(d); }
+    m.set(key,h); return h; }
+
+  /* ---------- background noise removal (hum, cicadas, fans, air-con, steady hiss) ----------
+     The sound is split into many narrow pitch bands, a few hundredths of a second at a time. Each band is turned down by
+     how much of it is the steady background, so noise goes even under the words while the voice stays. The background's
+     "fingerprint" comes from a short noise sample recorded in the room (best), or else from the quietest moments of the
+     recording itself. Kept gentle on purpose: stronger settings make voices sound watery. */
+  const FN=1024,HOP=256;
+  const REV=new Uint16Array(FN),COS=new Float64Array(FN/2),SIN=new Float64Array(FN/2);
+  for(let i=0,j=0;i<FN;i++){ REV[i]=j; let bit=FN>>1; for(;j&bit;bit>>=1) j^=bit; j^=bit; } for(let k=0;k<FN/2;k++){ COS[k]=Math.cos(2*Math.PI*k/FN); SIN[k]=Math.sin(2*Math.PI*k/FN); }
+  function fft(re,im,inv){ const n=FN,sg=inv?1:-1; for(let i=0;i<n;i++){ const j=REV[i]; if(i<j){ let t=re[i]; re[i]=re[j]; re[j]=t; t=im[i]; im[i]=im[j]; im[j]=t; } }
+    for(let len=2;len<=n;len<<=1){ const h=len>>1,step=n/len; for(let i=0;i<n;i+=len) for(let j=0;j<h;j++){ const cr=COS[j*step],ci=sg*SIN[j*step],a=i+j,b=a+h,xr=re[b]*cr-im[b]*ci,xi=re[b]*ci+im[b]*cr; re[b]=re[a]-xr; im[b]=im[a]-xi; re[a]+=xr; im[a]+=xi; } }
+    if(inv) for(let i=0;i<n;i++){ re[i]/=n; im[i]/=n; } }
+  const HANN=(()=>{ const w=new Float32Array(FN); for(let i=0;i<FN;i++) w[i]=.5-.5*Math.cos(2*Math.PI*i/FN); return w; })();
+  function spectra(a,each){ const re=new Float64Array(FN),im=new Float64Array(FN); for(let p=-FN+HOP;p<a.length;p+=HOP){ for(let i=0;i<FN;i++){ const k=p+i; re[i]=k>=0&&k<a.length?a[k]*HANN[i]:0; im[i]=0; } fft(re,im,false); each(p,re,im); } }
+  // A noise fingerprint: the typical strength of each band.
+  function noiseProfile(a,sr){ const acc=new Float64Array(FN/2+1); let n=0; spectra(a,(p,re,im)=>{ if(p<0||p+FN>a.length) return; for(let k=0;k<=FN/2;k++) acc[k]+=Math.hypot(re[k],im[k]); n++; }); if(!n) return null; return {sr,mag:Array.from(acc,v=>+(v/n).toPrecision(4))}; }
+  function profileFor(sr,a){ let P=S.noise;
+    if(!P){ // no sample: learn it from the quietest fifth of the recording, band by band
+      const cols=[],every=Math.max(1,Math.ceil(a.length/HOP/500)); let c0=0; spectra(a,(p,re,im)=>{ if(c0++%every) return; const m=new Float32Array(FN/2+1); for(let k=0;k<=FN/2;k++) m[k]=Math.hypot(re[k],im[k]); cols.push(m); }); if(cols.length<8) return null;
+      const mag=new Float64Array(FN/2+1),tmp=new Float32Array(cols.length); for(let k=0;k<=FN/2;k++){ for(let j=0;j<cols.length;j++) tmp[j]=cols[j][k]; tmp.sort(); mag[k]=tmp[Math.floor(cols.length*.2)]; } return mag; }
+    const out=new Float64Array(FN/2+1),r=P.sr/sr; for(let k=0;k<=FN/2;k++){ const f=k*r,i=Math.floor(f),t=f-i; out[k]=i>=FN/2?P.mag[FN/2]:P.mag[i]*(1-t)+P.mag[i+1]*t; } return out; }
+  function denoise(a,sr){ const N=profileFor(sr,a); if(!N) return a; const out=new Float32Array(a.length),norm=new Float32Array(a.length),g0=new Float32Array(FN/2+1).fill(1),OVER=1.6,FLOOR=.1;
+    spectra(a,(p,re,im)=>{ for(let k=0;k<=FN/2;k++){ const m=Math.hypot(re[k],im[k])+1e-12; let g=Math.max(FLOOR,1-OVER*N[k]/m); g=Math.max(g,g0[k]*.55); g0[k]=g; // a band can't snap shut at once: avoids twinkly leftovers
+        re[k]*=g; im[k]*=g; if(k>0&&k<FN/2){ re[FN-k]=re[k]; im[FN-k]=-im[k]; } }
+      fft(re,im,true); for(let i=0;i<FN;i++){ const q=p+i; if(q<0||q>=a.length) continue; out[q]+=re[i]*HANN[i]; norm[q]+=HANN[i]*HANN[i]; } });
+    for(let i=0;i<a.length;i++) out[i]=norm[i]>1e-6?out[i]/norm[i]:0; return out; }
+  function micRaw(){ const ch=mic.chunks; mic.chunks=null; if(!ch||!ch.length) return null; const n=ch.reduce((x,y)=>x+y.d.length,0),a=new Float32Array(n); let o=0; for(const {d} of ch){ a.set(d,o); o+=d.length; } return a; }
+  function setNoise(P){ S.noise=P&&P.mag?P:null; noiseVer++; }
+  function setDenoise(v){ S.denoise=!!v; }
   /* Hiss and hum clean-up for a voice take, done once the take is finished, so it can look a little ahead.
      A gentle low cut removes rumble and desk thumps. A noise gate then turns the quiet gaps between words down
      (to about a sixth, not to silence, which sounds unnatural): it learns this microphone's hiss level from the
@@ -288,5 +318,5 @@ const Sound = (() => {
   function setGate(v){ S.gate=!!v; }
   function setSink(id){ S.sink=id||''; if(ctx&&ctx.setSinkId) ctx.setSinkId(S.sink).catch(()=>{}); }
   function testTone(){ const c=audioCtx(),t=c.currentTime+.05; [523.25,659.25,783.99].forEach((f,i)=>{ const o=c.createOscillator(),g=c.createGain(); o.type='triangle'; o.frequency.value=f; g.gain.setValueAtTime(0,t+i*.18); g.gain.linearRampToValueAtTime(.35,t+i*.18+.02); g.gain.exponentialRampToValueAtTime(.001,t+i*.18+.5); o.connect(g); g.connect(master(c)); o.start(t+i*.18); o.stop(t+i*.18+.55); }); }
-  return {get aec(){ return S.aec; },get gate(){ return S.gate; },wake,setAec,setGate,micDiscard,micPeek,setSink,testTone,canPickOutput:typeof AudioContext!=='undefined'&&'setSinkId' in AudioContext.prototype,wav,master,AMBIENCE,MUSIC,audioCtx,buffer,schedule,refsFor,mic,micStart,micReady,micCollect,micCollecting,micTake,micTakeTrimmed,micStop};
+  return {get aec(){ return S.aec; },get gate(){ return S.gate; },get denoise(){ return S.denoise; },setNoise,setDenoise,micRaw,noiseProfile:a=>noiseProfile(a,audioCtx().sampleRate),wake,setAec,setGate,micDiscard,micPeek,setSink,testTone,canPickOutput:typeof AudioContext!=='undefined'&&'setSinkId' in AudioContext.prototype,wav,master,AMBIENCE,MUSIC,audioCtx,buffer,schedule,refsFor,mic,micStart,micReady,micCollect,micCollecting,micTake,micTakeTrimmed,micStop};
 })();
