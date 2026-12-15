@@ -29,7 +29,7 @@ const sel=()=>cur().items.find(i=>i.id===selId)||null;
 
 function toast(m,ms=3200){ const t=$('toast'); t.textContent=m; t.hidden=false; clearTimeout(toast.t); toast.t=setTimeout(()=>t.hidden=true,ms); }
 function ask(title,msg,buttons,input){ return new Promise(res=>{ $('askTitle').textContent=title; $('askMsg').textContent=msg||''; const inp=$('askInput'); inp.hidden=input===undefined; inp.value=input||'';
-  const box=$('askBtns'); box.innerHTML=''; for(const [label,val,cls] of buttons){ const b=document.createElement('button'); b.textContent=label; if(cls) b.className=cls; b.onclick=()=>{ $('askDlg').close(); res(val==='__input'?inp.value:val); }; box.append(b); }
+  const box=$('askBtns'); box.innerHTML=''; box.classList.toggle('tiles',buttons.some(x=>/\btile\b/.test(x[2]||''))); for(const [label,val,cls] of buttons){ const b=document.createElement('button'); if(cls&&/\btile\b/.test(cls)){ const i=label.indexOf(' '),ic=document.createElement('span'),tx=document.createElement('span'); ic.className='ic'; ic.textContent=label.slice(0,i); tx.textContent=label.slice(i+1); b.append(ic,tx); } else b.textContent=label; if(cls) b.className=cls; b.onclick=()=>{ $('askDlg').close(); res(val==='__input'?inp.value:val); }; box.append(b); }
   $('askDlg').oncancel=()=>res(null); $('askDlg').showModal(); if(input!==undefined) inp.focus(); }); }
 
 /* ---------- undo & autosave ---------- */
@@ -847,16 +847,14 @@ function showCurrentScene(){ const on=$('sceneList').querySelector('.scene.on');
 function continueStory(){ if(mode!=='setup') return; checkpoint(); const prev=cur(),end=prev.take?clipOf(prev).b:0,n=blankScene(project.scenes.length+1); n.backdrop={...prev.backdrop}; n.ambience=prev.ambience; n.music=prev.music; for(const k of ['shadow','tod','sea']) if(prev[k]!=null) n[k]=prev[k]; n.pads=[...(prev.pads||[])]; const ids=new Map(prev.items.map(i=>[i.id,uid()])); n.items=prev.items.map(it=>{ const q=poseAt(it,prev.take,end); return {id:ids.get(it.id),...(it.link&&ids.has(it.link)?{link:ids.get(it.link)}:{}),assetId:it.assetId,x:q.x,y:q.y,s:q.s,r:q.r,flip:!!q.flip,anim:it.anim||null,fixed:!!it.fixed,...(it.loop?{loop:JSON.parse(JSON.stringify(it.loop))}:{})}; }); project.scenes.splice(project.scenes.indexOf(prev)+1,0,n); curId=n.id; selId=null; refreshAll(); showCurrentScene(); dirty(); toast('New scene: carry on from where the last one finished.'); }
 /* A new scene: from filled-in templates (scanned), or blank, then straight into the library to choose a backdrop and characters. */
 async function newScene(){ if(mode!=='setup') return;
-  const how=await ask('New scene','How do you want to make it?',[['🖼️ Choose a backdrop','pick','primary'],['📷 Take a photo for a new backdrop','photo'],['📄 From filled-in templates','tpl'],['Cancel',null]]);
+  const how=await ask('New scene','How do you want to make it?',[['🏞️ Choose a backdrop','pick','primary tile'],['📷 Take a photo for a new backdrop','photo','tile'],['📄 From filled-in templates','tpl','tile'],['Cancel',null]]);
   if(how==='tpl') return Template.open();
   const bd=how==='pick'?await Library.pickBackdrop():how; if(!bd) return; // closed without choosing: no new scene
   addScene();
-  if(bd==='photo'){ Cut.open('backdrop'); $('capDlg').addEventListener('close',()=>setTimeout(askCast,250),{once:true}); }
-  else { cur().backdrop=bd; refreshAll(); showCurrentScene(); dirty(); askCast(); } }
-/* Straight after a new scene gets its backdrop: who's in it? */
-async function askCast(){ if(mode!=='setup') return; const mine=project.cast.length>0;
-  const v=await ask('Add characters','Who is in this scene?',[['🧸 From the library','lib','primary'],...(mine?[["✂️ Ones we've already made",'mine']]:[]),['📷 A new drawing','draw'],['Not now',null]]);
-  if(v==='lib') Library.open(); else if(v==='draw') Cut.open('cutout'); else if(v==='mine'){ const t=document.querySelector('[data-tab=cast]'); if(t) t.click(); toast('Drag your cutouts onto the stage.',2500); } }
+  if(bd==='photo'){ Cut.open('backdrop'); $('capDlg').addEventListener('close',castTab,{once:true}); }
+  else { cur().backdrop=bd; refreshAll(); showCurrentScene(); dirty(); castTab(); } }
+/* Once a new scene has its backdrop, show the cutouts, ready to add characters. */
+function castTab(){ const t=document.querySelector('[data-tab=cast]'); if(t&&mode==='setup') t.click(); }
 function addScene(){ if(mode!=='setup') return; checkpoint(); const n=blankScene(project.scenes.length+1); if(cur().shadow) n.shadow=true; project.scenes.push(n); curId=n.id; selId=null; refreshAll(); showCurrentScene(); dirty(); }
 function updateItemBar(){ const it=sel(); $('itemBar').hidden=!it||mode!=='setup'; if(it){ $('itEdge').classList.toggle('on',!!it.edge); $('itEdge').setAttribute('aria-pressed',!!it.edge); { const L=$('itLight'); L.classList.toggle('on',!!it.light); L.setAttribute('aria-pressed',!!it.light); } { const f=$('itFixed'); f.classList.toggle('on',!!it.fixed); f.setAttribute('aria-pressed',!!it.fixed); const l=$('itLink'),m=it.link&&cur().items.find(i=>i.id===it.link); l.classList.toggle('on',!!m); l.innerHTML=m?'🔗<span class="lab2"> Unstick</span>':'🔗<span class="lab2"> Stick to…</span>'; l.setAttribute('aria-label',m?'Stuck to '+nameOf(m)+'. Press to unstick':'Stick to another cutout'); l.title=m?'Stuck to '+nameOf(m)+'. Press to unstick.':'Make this follow another cutout'; } document.querySelectorAll('[data-anim]').forEach(b=>{ const on=it.anim===b.dataset.anim; b.classList.toggle('on',on); b.setAttribute('aria-pressed',on); }); const l=$('itLoop'),has=!!it.loop; $('itLoopRedo').hidden=!has; l.innerHTML=has?(it.loop.on?'🔁<span class="lab2"> Move: on</span>':'🔁<span class="lab2"> Move: off</span>'):'🔁<span class="lab2"> Teach a move</span>'; l.classList.toggle('on',has&&it.loop.on); l.setAttribute('aria-label',has?(it.loop.on?'Looping move is on':'Looping move is off'):'Teach a looping move'); } }
 function refreshTransport(){ const s=cur(),any=project.scenes.some(x=>x.take); $('playBtn').hidden=false; $('recBtn').lastChild.textContent=s.take?' Redo':' Record'; }
@@ -1090,6 +1088,7 @@ function wire(){
         if(pick) b.onclick=async()=>{ const d=await get(); if(d) pick(d); };
         else { b.title='Drag it onto the stage.'; dragToStage(b,async()=>{ const d=await get(); if(!d) return; checkpoint(); cur().backdrop=d; renderBack(); redraw(); dirty(); }); }
         sg.append(b); } },
+    isAdded:it=>Object.values(project.assets).some(a=>a.libId===it.id&&a.kind==='cutout'&&cur().items.some(i=>i.assetId===a.id)),
     onPick:async(item,at)=>{ checkpoint(); let a=Object.values(project.assets).find(x=>x.libId===item.id&&x.kind==='cutout'); if(!a){ const c=await Library.toCutout(item); a=addAsset('cutout',c.blob,item.name,c.w,c.h); a.libId=item.id; await loadImg(a); } if(!project.cast.includes(a.id)) project.cast.push(a.id); const it=placeCutout(a); if(at){ it.x=at.x; it.y=at.y; } it.anim=item.anim||(item.alive?'sway':null); if(item.scenery) it.fixed=true; updateItemBar(); renderCast(); updateItemBar(); dirty(); toast(item.name+' added to the stage.',1500); }});
   $('addLibrary').onclick=()=>Library.open(); $('addBackLib').onclick=()=>Library.open('Backdrops');
   /* The app always fills the window: pinches and double-taps never zoom the page (iPad Safari ignores the viewport's

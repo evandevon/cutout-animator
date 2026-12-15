@@ -96,7 +96,7 @@ fieldset{border:0;padding:0;margin:0 0 .5rem}legend{font-weight:700;padding:0}.e
 .libTabs{display:flex;gap:.35rem;flex:none;overflow-x:auto;padding:3px}.libTabs button{flex:none}.libTabs button.on{background:var(--ink);color:var(--paper)}
 #libGrid{flex:1;min-height:0;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(7rem,14vw,14rem),1fr));gap:.5rem;padding:3px;align-content:start;grid-auto-rows:max-content}
 .libItem img{flex:none}#tab-cast button{white-space:normal;line-height:1.1}
-.libItem{flex-direction:column;justify-content:flex-start;background:#fff;box-shadow:none;padding:.4rem;gap:.25rem;white-space:normal;font-size:.85rem;font-weight:600}.libItem img{width:100%;aspect-ratio:1;object-fit:contain;pointer-events:none}.libItem.added{outline:4px solid var(--accent);outline-offset:-2px}
+.libItem{flex-direction:column;justify-content:flex-start;background:#fff;box-shadow:none;padding:.4rem;gap:.25rem;white-space:normal;font-size:.85rem;font-weight:600}.libItem img{width:100%;aspect-ratio:1;object-fit:contain;pointer-events:none}.libItem{position:relative}.libItem.added{outline:4px solid var(--accent);outline-offset:-2px;background:#e6f4f2}.libItem.added::after{content:'✓';position:absolute;top:.3rem;right:.3rem;width:1.6rem;height:1.6rem;border-radius:50%;background:var(--accent);color:#fff;font-weight:800;display:grid;place-items:center;font-size:1rem}
 #libDlg .hint{margin:0;flex:none}
 .scene{touch-action:none;transition:transform .15s,box-shadow .15s}
 /* picked up: a little bigger, tilted, lifted off the strip, and following the finger */
@@ -286,3 +286,10 @@ dialog.dragging{visibility:hidden}dialog.dragging::backdrop{background:transpare
 body[data-drawer].dragOut #side{visibility:hidden}
 #stageWrap.dropOk{outline:4px dashed var(--accent,#1a8a7d);outline-offset:-4px;border-radius:.6rem}
 .thumb,.libItem{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+
+/* big picture choices in a popup (＋ New scene) */
+#askDlg:has(#askBtns.tiles){width:min(40rem,94vw);max-width:none}
+#askBtns.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem}@media (max-width:30rem){#askBtns.tiles{grid-template-columns:1fr}#askBtns .tile{min-height:5.5rem}#askBtns .tile .ic{font-size:2.4rem}}
+#askBtns .tile{flex-direction:column;display:flex;align-items:center;justify-content:center;gap:.4rem;min-height:9rem;white-space:normal;text-align:center;line-height:1.2}
+#askBtns .tile .ic{font-size:3.4rem;line-height:1}
+#askBtns.tiles>button:not(.tile){grid-column:1/-1}

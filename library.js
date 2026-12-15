@@ -182,10 +182,10 @@ const Library=(()=>{
     grid.innerHTML=''; grid.scrollTop=0; grid.classList.toggle('backs',cat==='Backdrops'); if(cat==='Backdrops'){ backdrops(grid,render,picking); return; }
     let story=null;
     for(const it of items.filter(i=>i.cat===cat)){ if(it.story&&it.story!==story){ story=it.story; const h=document.createElement('h3'); h.className='libStory'; h.textContent=it.story+' · '+it.genre; grid.append(h); }
-      const b=document.createElement('button'); b.className='libItem'; b.setAttribute('aria-label','Add '+it.name); const im=new Image(); im.alt=''; im.loading='lazy'; im.src=picOf(it); const s=document.createElement('span'); s.textContent=it.name; b.append(im,s); b.title='Drag it onto the stage'; drag(b,async(x,y)=>{ b.classList.add('added'); await onPick(it,{x,y}); }); grid.append(b); } }
+      const b=document.createElement('button'); b.className='libItem'; b.setAttribute('aria-label','Add '+it.name); const im=new Image(); im.alt=''; im.loading='lazy'; im.src=picOf(it); const s=document.createElement('span'); s.textContent=it.name; b.append(im,s); if(isAdded&&isAdded(it)) b.classList.add('added'); b.title='Drag it onto the stage'; drag(b,async(x,y)=>{ b.classList.add('added'); await onPick(it,{x,y}); }); grid.append(b); } }
   function open(c){ if(c==='Backdrops'&&backdrops) cat=c; else if(c&&tabNames().includes(c)) cat=c; else if(cat==='Backdrops') cat='People'; render(); $('libDlg').showModal(); }
-  let drag=null,picking=null,pickDone=null;
-  function init(o){ onPick=o.onPick; drag=o.drag; backdrops=o.backdrops||null; $('libClose').onclick=()=>$('libDlg').close();
+  let drag=null,picking=null,pickDone=null,isAdded=null;
+  function init(o){ onPick=o.onPick; drag=o.drag; isAdded=o.isAdded; backdrops=o.backdrops||null; $('libClose').onclick=()=>$('libDlg').close();
     $('libDlg').addEventListener('close',()=>{ if(pickDone){ const f=pickDone; pickDone=null; picking=null; f(null); } }); }
   /* Choosing the backdrop for a new scene: a tap chooses (it's what the user came to do). Resolves with the backdrop,
      'photo' for a new photo, or null if they closed the library. */
