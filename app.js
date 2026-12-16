@@ -96,7 +96,9 @@ async function projMenu(m){ const v=await ask(m.name||'Project',ago(m.savedAt),[
     await kv(st=>{ st.put(p,'p:'+pid); st.put({...m,pid,name,savedAt:Date.now()},'m:'+pid); },'readwrite'); stored.add(pid); toast('Copy made: '+name,2500); return showProjects(); }
   if(v==='backup'){ $('projDlg').close(); if(await openStored(m.pid)) saveProject(); return; }
   if(v==='del'){ const ok=await ask('Delete “'+(m.name||'this project')+'”?','It will be gone from this device for good, unless you have a backup file of it.',[['Cancel',null],['Delete',1,'danger']]); if(!ok) return showProjects();
-    await deleteStored(m.pid); if(m.pid===project.pid){ const rest=await listProjects(); if(rest.length) await openStored(rest[0].pid); else { await adopt(newProject()); refreshAll(); renderScenes(); } } toast('Deleted.',1500); return showProjects(); }
+    if(m.pid===project.pid){ // deleting the open one: swap in a blank project first (so nothing saves the old one back), then pick from the list
+      clearTimeout(saveT); await adopt(newProject()); project.pid=newPid(); undoStack=[]; redoStack=[]; undoBtns(); refreshAll(); renderScenes(); await deleteStored(m.pid); toast('Deleted.',1500); return showProjects(true); }
+    await deleteStored(m.pid); toast('Deleted.',1500); return showProjects(); }
   return showProjects(); }
 /* ---------- staying up to date ----------
    iPads keep a tab open for days and bring it back from memory without reloading, so the check made when the page
