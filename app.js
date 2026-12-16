@@ -1357,5 +1357,7 @@ function wire(){
   let resume=null; try{ resume=sessionStorage.getItem('ca-resume'); sessionStorage.removeItem('ca-resume'); }catch(_){}
   if(!(resume&&stored.has(resume)&&await openStored(resume))) showProjects(true);
   watchUpdates();
+  // keep a copy of the whole app on this device, so it opens and works with no internet (after one visit online)
+  if('serviceWorker' in navigator&&location.protocol!=='file:') navigator.serviceWorker.register('sw.js').catch(e=>console.warn('offline copy',e));
 })();
 })();

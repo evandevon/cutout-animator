@@ -78,4 +78,4 @@ The app records movement data and audio, not screen video. Toolbars stay out of 
 Paper removal is adapted from Classroom Aquarium. Sound effects come from the Frame by Frame library. Background sounds and music are generated in code (`audio.js`). Uses [JSZip](https://stuk.github.io/jszip/) and [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) (MIT) and [PDF.js](https://mozilla.github.io/pdf.js/) (Apache 2.0), and the [Nunito](https://fonts.google.com/specimen/Nunito) font (OFL), included in `vendor/`.
 
 ## Releasing
-Run `python3 tools/bump_version.py` before each push. It bumps the version shown at the top of the page and the `?v=` on every script, so iPads load the new files.
+Run `python3 tools/bump_version.py` before each push. It bumps the version shown at the top of the page and the `?v=` on every script, so iPads load the new files. It also refreshes the list of files in `sw.js` that are kept for offline use, so run it whenever files are added or removed.
