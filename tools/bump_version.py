@@ -25,4 +25,4 @@ keep += sorted(set(re.findall(r'(?:src|href)="((?!https?:)[^"]+\?v=[^"]+)"', idx
 sw = root/'sw.js'; t = sw.read_text()
 t = re.sub(r"const VERSION='[^']*';", f"const VERSION='{v}';", t)
 t = re.sub(r"const FILES=\[.*?\];", 'const FILES='+json.dumps(sorted(set(keep)))+';', t, flags=re.S)
-sw.write_text(t); print('version', v, '·', len(set(keep)), 'files kept for offline')
+sw.write_text(t); vf.write_text(json.dumps({'n': n, 'v': v, 'files': len(set(keep))}) + '\n'); print('version', v, '·', len(set(keep)), 'files kept for offline')

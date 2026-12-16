@@ -104,12 +104,30 @@ async function projMenu(m){ const v=await ask(m.name||'Project',ago(m.savedAt),[
    newer version: if the app has just come back on screen and nothing is happening, it saves and reloads at once, back
    into the same project; otherwise a small "Update" button appears, so nobody loses a recording or a half-finished step. */
 let newVer=null;
+/* The "Updating…" cover: shown from the moment an update starts until the new version has finished saving itself for
+   offline use (counted from the files kept so far), so nothing is tapped half-way. It gives up waiting after a minute,
+   or straight away with no internet, so it can never trap anyone. */
+function showUpdating(indet){ $('updOverlay').hidden=false; $('updOverlay').classList.toggle('indet',!!indet); document.documentElement.classList.add('updating'); }
+function hideUpdating(){ $('updOverlay').hidden=true; document.documentElement.classList.remove('updating'); }
+async function keptCount(){ try{ const c=await caches.open('ca-'+window.APP_VERSION); return (await c.keys()).length; }catch(_){ return 0; } }
+async function filesTotal(){ try{ const j=await (await fetch('version.json?'+Date.now(),{cache:'no-store'})).json(); return j.files||0; }catch(_){ return 0; } }
+async function followOfflineCopy(){ if(!('serviceWorker' in navigator)||!window.caches) return hideUpdating();
+  let updating=false; try{ updating=sessionStorage.getItem('ca-updating')==='1'; sessionStorage.removeItem('ca-updating'); }catch(_){}
+  const total=navigator.onLine?await filesTotal():0, have=await keptCount();
+  if(!total||have>=total*.97){ if(updating&&total) { $('updFill').style.width='100%'; await new Promise(r=>setTimeout(r,300)); } return hideUpdating(); }
+  const first=!updating&&!navigator.serviceWorker.controller; // first ever visit: a small bar, nothing blocked
+  if(updating){ showUpdating(false); $('updTitle').textContent='Updating Cutout Animator…'; } else if(first) $('offBar').hidden=false; else return hideUpdating();
+  const t0=Date.now();
+  for(;;){ await new Promise(r=>setTimeout(r,400)); const n=await keptCount(),pc=Math.min(100,Math.round(100*n/total));
+    $('updFill').style.width=$('offFill').style.width=pc+'%'; $('updPct').textContent=pc+'%'; $('offMsg').textContent='Saving for offline use… '+pc+'%';
+    if(n>=total*.97||Date.now()-t0>60000||!navigator.onLine) break; }
+  $('offMsg').textContent='✓ Ready to use offline'; setTimeout(()=>{ $('offBar').hidden=true; },2500); hideUpdating(); }
 async function checkUpdate(resumed){ if(newVer&&!resumed) return; try{ const r=await fetch('version.json?'+Date.now(),{cache:'no-store'}); if(!r.ok) return; const j=await r.json();
     if(!j.v||j.v===window.APP_VERSION) return; newVer=j.v; }catch(_){ return; }
   const idle=mode==='setup'&&!document.querySelector('dialog[open]:not(#projDlg)');
   if(resumed&&idle) applyUpdate(); else { $('updBar').hidden=false; } }
 async function applyUpdate(){ if(mode!=='setup'){ toast('Finish recording or previewing first, then tap Update.',3000); return; }
-  $('updBar').hidden=true; toast('Updating…',10000); try{ await autosave(); if(stored.has(project.pid)) sessionStorage.setItem('ca-resume',project.pid); }catch(_){}
+  $('updBar').hidden=true; showUpdating(true); try{ await autosave(); if(stored.has(project.pid)) sessionStorage.setItem('ca-resume',project.pid); sessionStorage.setItem('ca-updating','1'); }catch(_){}
   const u=new URL(location.href); u.searchParams.set('v',newVer||Date.now()); location.replace(u); }
 function watchUpdates(){ $('updBtn').onclick=applyUpdate; setInterval(()=>checkUpdate(false),10*60e3);
   document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkUpdate(true); });
@@ -1359,5 +1377,6 @@ function wire(){
   watchUpdates();
   // keep a copy of the whole app on this device, so it opens and works with no internet (after one visit online)
   if('serviceWorker' in navigator&&location.protocol!=='file:') navigator.serviceWorker.register('sw.js').catch(e=>console.warn('offline copy',e));
+  followOfflineCopy();
 })();
 })();
