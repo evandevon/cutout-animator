@@ -98,6 +98,22 @@ async function projMenu(m){ const v=await ask(m.name||'Project',ago(m.savedAt),[
   if(v==='del'){ const ok=await ask('Delete “'+(m.name||'this project')+'”?','It will be gone from this device for good, unless you have a backup file of it.',[['Cancel',null],['Delete',1,'danger']]); if(!ok) return showProjects();
     await deleteStored(m.pid); if(m.pid===project.pid){ const rest=await listProjects(); if(rest.length) await openStored(rest[0].pid); else { await adopt(newProject()); refreshAll(); renderScenes(); } } toast('Deleted.',1500); return showProjects(); }
   return showProjects(); }
+/* ---------- staying up to date ----------
+   iPads keep a tab open for days and bring it back from memory without reloading, so the check made when the page
+   loads isn't enough. It also checks every 10 minutes and whenever the app comes back on screen. When the site has a
+   newer version: if the app has just come back on screen and nothing is happening, it saves and reloads at once, back
+   into the same project; otherwise a small "Update" button appears, so nobody loses a recording or a half-finished step. */
+let newVer=null;
+async function checkUpdate(resumed){ if(newVer&&!resumed) return; try{ const r=await fetch('version.json?'+Date.now(),{cache:'no-store'}); if(!r.ok) return; const j=await r.json();
+    if(!j.v||j.v===window.APP_VERSION) return; newVer=j.v; }catch(_){ return; }
+  const idle=mode==='setup'&&!document.querySelector('dialog[open]:not(#projDlg)');
+  if(resumed&&idle) applyUpdate(); else { $('updBar').hidden=false; } }
+async function applyUpdate(){ if(mode!=='setup'){ toast('Finish recording or previewing first, then tap Update.',3000); return; }
+  $('updBar').hidden=true; toast('Updating…',10000); try{ await autosave(); if(stored.has(project.pid)) sessionStorage.setItem('ca-resume',project.pid); }catch(_){}
+  const u=new URL(location.href); u.searchParams.set('v',newVer||Date.now()); location.replace(u); }
+function watchUpdates(){ $('updBtn').onclick=applyUpdate; setInterval(()=>checkUpdate(false),10*60e3);
+  document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkUpdate(true); });
+  addEventListener('pageshow',e=>{ if(e.persisted) checkUpdate(true); }); addEventListener('focus',()=>checkUpdate(true)); }
 async function deleteStored(pid){ await kv(st=>{ st.delete('p:'+pid); st.delete('m:'+pid); },'readwrite'); stored.delete(pid); }
 /* The one project kept before there was a list: move it in. */
 async function migrateOld(){ try{ const old=await kv(st=>st.get('auto')); if(!old) return; if(hasStuff(old)){ old.pid=old.pid||newPid(); const meta={pid:old.pid,name:old.name,savedAt:old.savedAt||Date.now(),scenes:old.scenes.length,thumb:''}; await kv(st=>{ st.put(old,'p:'+old.pid); st.put(meta,'m:'+old.pid); st.put(old.pid,'last'); st.delete('auto'); },'readwrite'); } else await kv(st=>st.delete('auto'),'readwrite'); }catch(e){ console.warn('migrate',e); } }
@@ -1336,6 +1352,10 @@ function wire(){
   /* On opening: shared iPads have several children's projects, so show the list to pick from (or start a new one). */
   try{ navigator.storage&&navigator.storage.persist&&navigator.storage.persist(); }catch(_){} // ask the browser not to clear projects when space is short
   await migrateOld(); project.pid=newPid(); const list=await listProjects(); list.forEach(m=>stored.add(m.pid));
-  showProjects(true); // the app opens on My projects: start a new project, open one, or open a backup file
+  /* After an automatic update the page reloads straight back into the project that was open. Otherwise it opens on
+     My projects: start a new project, open one, or open a backup file. */
+  let resume=null; try{ resume=sessionStorage.getItem('ca-resume'); sessionStorage.removeItem('ca-resume'); }catch(_){}
+  if(!(resume&&stored.has(resume)&&await openStored(resume))) showProjects(true);
+  watchUpdates();
 })();
 })();

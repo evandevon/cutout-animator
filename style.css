@@ -320,3 +320,6 @@ body[data-drawer].dragOut #side{visibility:hidden}
 .projCard.cur{border-color:var(--accent);box-shadow:inset 0 0 0 3px var(--accent)}
 .projCard .now{position:absolute;top:.6rem;left:.6rem;background:var(--accent);color:#fff;font-size:.75rem;font-weight:800;padding:.1rem .45rem;border-radius:1rem}
 .projMore{position:absolute;top:.5rem;right:.5rem;width:2.4rem;height:2.4rem;min-height:0;min-width:0;padding:0;border-radius:50%;font-size:1.2rem;background:#fffd}
+
+#updBar{position:fixed;top:.5rem;left:50%;transform:translateX(-50%);z-index:2000;display:flex;align-items:center;gap:.7rem;background:var(--ink);color:#fff;padding:.45rem .5rem .45rem 1rem;border-radius:2rem;box-shadow:0 4px 14px #0005;font-weight:700;font-size:.9rem;white-space:nowrap}
+#updBar[hidden]{display:none}#updBar button{min-height:2.4rem;padding:.3rem 1rem}
