@@ -62,9 +62,9 @@ async function autosave(){ if(mode!=='setup') return dirty(); if(!project.pid) p
     await kv(st=>{ st.put({...project,assets:cleanAssets(project.assets),savedAt:now,curId},'p:'+pid); st.put(meta,'m:'+pid); st.put(pid,'last'); },'readwrite'); stored.add(pid); }
   catch(e){ console.warn('autosave',e); if(e&&/quota/i.test(e.name+e.message)) toast('This iPad is running out of space for projects. Back up and delete some old ones in 📁 My projects.',8000); } }
 /* Switch projects: the one open now is saved first, then the other is read in (pictures and sounds checked as on Carry on). */
-async function openStored(pid){ if(mode!=='setup') return false; if(project.pid===pid) return true; toast('Opening…',60000);
-  await autosave(); const p=await loadStored(pid); if(!p){ toast("That project couldn't be found.",3000); return false; }
-  const missing=await settleBlobs(p); await adopt(p); stored.add(pid); undoStack=[]; redoStack=[]; undoBtns(); refreshAll(); renderScenes(); $('toast').hidden=true;
+async function openStored(pid){ if(mode!=='setup') return false; if(project.pid===pid) return true; busy('Opening your project…','',0);
+  try{ await autosave(); busyPct(.05); const p=await loadStored(pid); if(!p){ hideUpdating(); toast("That project couldn't be found.",3000); return false; } busyPct(.12);
+  var missing=await settleBlobs(p,f=>busyPct(.12+.38*f)); await adopt(p,f=>busyPct(.5+.48*f)); }catch(e){ hideUpdating(); throw e; } busyDone(); stored.add(pid); undoStack=[]; redoStack=[]; undoBtns(); refreshAll(); renderScenes(); $('toast').hidden=true;
   try{ await kv(st=>st.put(pid,'last'),'readwrite'); }catch(_){}
   startPick=false; if(missing) toast(missing+(missing>1?' pictures or sounds':' picture or sound')+" couldn't be loaded. Reload the page to try again.",6000); else toast('Opened “'+project.name+'”',1800); return true; }
 /* Every new project is named straight away, so it can be found again (and isn't named later after the next child). */
@@ -105,12 +105,17 @@ async function projMenu(m){ const v=await ask(m.name||'Project',ago(m.savedAt),[
    loads isn't enough. It also checks every 10 minutes and whenever the app comes back on screen. When the site has a
    newer version: if the app has just come back on screen and nothing is happening, it saves and reloads at once, back
    into the same project; otherwise a small "Update" button appears, so nobody loses a recording or a half-finished step. */
+/* A clear "please wait" popup with a progress meter, for opening projects and backups (and updates). */
+function busy(title,msg,pct){ $('updTitle').textContent=title; $('updMsg').textContent=msg||'Please wait. Don\'t tap anything for a moment.'; showUpdating(pct==null); busyPct(pct||0); }
+function busyPct(f){ const p=Math.max(0,Math.min(100,Math.round(f*100))); $('updFill').style.width=p+'%'; $('updPct').textContent=p+'%'; $('updOverlay').classList.remove('indet'); }
+function busyDone(){ busyPct(1); setTimeout(hideUpdating,250); }
 let newVer=null;
 /* The "Updating…" cover: shown from the moment an update starts until the new version has finished saving itself for
    offline use (counted from the files kept so far), so nothing is tapped half-way. It gives up waiting after a minute,
    or straight away with no internet, so it can never trap anyone. */
-function showUpdating(indet){ $('updOverlay').hidden=false; $('updOverlay').classList.toggle('indet',!!indet); document.documentElement.classList.add('updating'); }
-function hideUpdating(){ $('updOverlay').hidden=true; document.documentElement.classList.remove('updating'); }
+// shown in the top layer (a popover), so it sits above any open window such as My projects
+function showUpdating(indet){ const o=$('updOverlay'); o.hidden=false; o.classList.toggle('indet',!!indet); document.documentElement.classList.add('updating'); try{ if(o.showPopover&&!o.matches(':popover-open')) o.showPopover(); }catch(_){} }
+function hideUpdating(){ const o=$('updOverlay'); o.hidden=true; document.documentElement.classList.remove('updating'); try{ if(o.hidePopover&&o.matches(':popover-open')) o.hidePopover(); }catch(_){} }
 async function keptCount(){ try{ const c=await caches.open('ca-'+window.APP_VERSION); return (await c.keys()).length; }catch(_){ return 0; } }
 async function filesTotal(){ try{ const j=await (await fetch('version.json?'+Date.now(),{cache:'no-store'})).json(); return j.files||0; }catch(_){ return 0; } }
 async function followOfflineCopy(){ if(!('serviceWorker' in navigator)||!window.caches) return hideUpdating();
@@ -142,8 +147,8 @@ const cleanAssets=A=>Object.fromEntries(Object.entries(A).map(([k,a])=>[k,Object
 /* Safari sometimes hands back pictures and sounds from its storage that can't be read yet, just after the page opens
    (they work a moment later, or after a reload). So when carrying on, each one is read into memory straight away; any that
    fail are tried again, and then read afresh from storage, before the project is used. Returns how many are still missing. */
-async function settleBlobs(p){ const bad=()=>Object.values(p.assets||{}).filter(a=>a.blob&&!a.__ok);
-  const readAll=async list=>{ for(const a of list){ for(let t=0;t<3&&!a.__ok;t++){ try{ const buf=await a.blob.arrayBuffer(); if(!buf.byteLength) throw 0; a.blob=new Blob([buf],{type:a.blob.type}); a.__ok=1; }catch(_){ await new Promise(r=>setTimeout(r,150*(t+1))); } } } };
+async function settleBlobs(p,onStep){ const bad=()=>Object.values(p.assets||{}).filter(a=>a.blob&&!a.__ok);
+  const readAll=async list=>{ let k=0; for(const a of list){ if(onStep) onStep(++k/list.length); for(let t=0;t<3&&!a.__ok;t++){ try{ const buf=await a.blob.arrayBuffer(); if(!buf.byteLength) throw 0; a.blob=new Blob([buf],{type:a.blob.type}); a.__ok=1; }catch(_){ await new Promise(r=>setTimeout(r,150*(t+1))); } } } };
   await readAll(bad());
   for(let round=0;round<2&&bad().length;round++){ await new Promise(r=>setTimeout(r,400)); const again=await loadAuto(p.pid); if(!again||!again.assets) break;
     for(const a of bad()){ const b=again.assets[a.id]; if(b&&b.blob) a.blob=b.blob; } await readAll(bad()); }
@@ -1035,23 +1040,24 @@ async function saveProject(){ if(!await needName('save it')) return; toast('Savi
 async function readFileBytes(file){ let err=null;
   for(let t=0;t<4;t++){ try{ const buf=file.arrayBuffer?await file.arrayBuffer():await new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=()=>rej(r.error); r.readAsArrayBuffer(file); }); if(buf.byteLength) return buf; err=new Error('empty'); }catch(e){ err=e; } await new Promise(r=>setTimeout(r,400*(t+1))); }
   throw err; }
-async function openProject(file){ toast('Opening '+file.name+'…',60000); let stage='read';
-  try{ const buf=await readFileBytes(file); stage='zip';
+async function openProject(file){ busy('Opening the backup…',file.name,0); let stage='read';
+  try{ const buf=await readFileBytes(file); busyPct(.12); stage='zip';
     const sig=new Uint8Array(buf,0,4); if(!(sig[0]===0x50&&sig[1]===0x4b)) throw new Error('not a zip');
-    const z=await JSZip.loadAsync(buf),pj=z.file('project.json'); stage='project'; if(!pj) throw new Error('no project.json');
+    const z=await JSZip.loadAsync(buf),pj=z.file('project.json'); busyPct(.2); stage='project'; if(!pj) throw new Error('no project.json');
     const p=JSON.parse(await pj.async('string')); if(p.app&&p.app!=='cutout-animator') throw new Error('other app'); if(!Array.isArray(p.scenes)||!p.scenes.length) throw new Error('no scenes');
     stage='assets'; const metas=p.assets||{}; p.assets={}; let lost=0;
-    for(const id in metas){ const m=metas[id],f=m&&m.file&&z.file(m.file); if(!f){ lost++; continue; } try{ const b=await f.async('arraybuffer'); p.assets[id]={...m,blob:new Blob([b],{type:m.type||''})}; }catch(e){ console.warn(e); lost++; } }
+    const ids=Object.keys(metas); let done=0;
+    for(const id in metas){ busyPct(.2+.3*(done++/Math.max(1,ids.length))); const m=metas[id],f=m&&m.file&&z.file(m.file); if(!f){ lost++; continue; } try{ const b=await f.async('arraybuffer'); p.assets[id]={...m,blob:new Blob([b],{type:m.type||''})}; }catch(e){ console.warn(e); lost++; } }
     stage='adopt'; p.cast=p.cast||[]; p.backdrops=p.backdrops||[]; await autosave(); p.pid=newPid(); // a backup comes in as its own project in My projects
-    await adopt(p); startPick=false; if($('projDlg').open) $('projDlg').close(); undoStack=[]; redoStack=[]; refreshAll(); renderScenes(); dirty();
+    await adopt(p,f=>busyPct(.5+.48*f)); busyDone(); startPick=false; if($('projDlg').open) $('projDlg').close(); undoStack=[]; redoStack=[]; refreshAll(); renderScenes(); dirty();
     toast(lost?`Opened ${p.name}, but ${lost} picture${lost>1?'s or sounds':' or sound'} inside it couldn't be read.`:'Opened '+p.name,lost?6000:2500); }
-  catch(e){ console.warn('Open project failed at',stage,e);
+  catch(e){ hideUpdating(); console.warn('Open project failed at',stage,e);
     const msg=stage==='read'?`Couldn't read "${file.name}". If it's in iCloud Drive or Google Drive, open the Files app and tap it once so it downloads, then try again.`
       :stage==='zip'?`"${file.name}" isn't a Cutout Animator project file (.cutz), or it's damaged.`
       :stage==='project'?`"${file.name}" is a zip file, but not a Cutout Animator project.`
       :`"${file.name}" is a project, but something in it couldn't be opened (${(e&&e.message)||e}).`;
     toast(msg,9000); } }
-async function adopt(p){ imgs.clear(); hitMaps.clear(); p.assets=cleanAssets(p.assets||{}); p.mix=p.mix||{voice:1,ambience:.5,music:.4,fx:1}; project=p; curId=p.curId&&p.scenes.find(s=>s.id===p.curId)?p.curId:p.scenes[0].id; delete project.curId; delete project.savedAt; Sound.setNoise(project.noise); project.pads=project.pads||[]; for(const s of project.scenes) if(!s.pads) s.pads=[...project.pads]; /* older projects showed every button on every scene */ for(const s of project.scenes) for(const i of s.items) if(i.alive){ i.anim='sway'; delete i.alive; } selId=null; for(const a of Object.values(project.assets)) if(a.kind!=='audio'){ try{ await loadImg(a); }catch(_){ } } }
+async function adopt(p,onPic){ imgs.clear(); hitMaps.clear(); p.assets=cleanAssets(p.assets||{}); p.mix=p.mix||{voice:1,ambience:.5,music:.4,fx:1}; project=p; curId=p.curId&&p.scenes.find(s=>s.id===p.curId)?p.curId:p.scenes[0].id; delete project.curId; delete project.savedAt; Sound.setNoise(project.noise); project.pads=project.pads||[]; for(const s of project.scenes) if(!s.pads) s.pads=[...project.pads]; /* older projects showed every button on every scene */ for(const s of project.scenes) for(const i of s.items) if(i.alive){ i.anim='sway'; delete i.alive; } selId=null; const pics=Object.values(project.assets).filter(a=>a.kind!=='audio'); let n=0; for(const a of pics){ try{ await loadImg(a); }catch(_){ } if(onPic) onPic(++n/pics.length); } }
 
 /* ---------- video export ---------- */
 async function mixAll(scenes,total){ const sr=48000,off=new OfflineAudioContext(2,Math.max(1,Math.ceil(total*sr)),sr); let at=0; for(const s of scenes){ const buf=await preload(s),cl=clipOf(s); Sound.schedule(off,Sound.master(off),s,at,buf,project.mix,{dur:cl.len,withTake:true,from:cl.a}); at+=cl.len; } return off.startRendering(); }
