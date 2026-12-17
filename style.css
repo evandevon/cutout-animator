@@ -343,3 +343,18 @@ html.updating #updOverlay{display:grid}
 .stageGear:hover,.stageGear:focus-visible{opacity:1;background:#ffffff44}
 body[data-mode=rec] .stageGear,body[data-mode=count] .stageGear{display:none} /* shown while setting up and in Preview */
 body[data-mode=play] .stageGear{z-index:8}
+
+/* after making a video: what to do next */
+.doneHead{margin:.2rem 0 .6rem;font-size:1.35rem}.doneHead span{display:block;font-size:1rem;font-weight:600;color:var(--muted)}
+.doneWrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(14rem,18rem);gap:1rem;align-items:start}
+@media (max-width:44rem){.doneWrap{grid-template-columns:1fr}}
+.doneWatch video{width:100%;border-radius:.5rem;background:#000;max-height:38vh}
+.nextTiles{display:flex;flex-direction:column;gap:.6rem}
+.nextTile{display:grid!important;grid-template-columns:3rem 1fr;grid-template-rows:auto auto;align-items:center;column-gap:.6rem;text-align:left;padding:.7rem .9rem;min-height:4.6rem;text-decoration:none;white-space:normal}
+.nextTile .ic{grid-row:1/3;font-size:2.2rem;line-height:1;text-align:center}.nextTile b{font-size:1.05rem}.nextTile small{font-weight:500;opacity:.8}
+.nextTile.done{background:#e6f4f2;border-color:var(--accent);color:var(--ink)}.nextTile.done .ic{font-size:1.9rem}
+#sendDlg{width:min(34rem,94vw)}#sendDlg .stack{display:flex;flex-direction:column;gap:.25rem;font-weight:700;margin:.5rem 0}#sendDlg .stack input,#sendDlg .stack select{font-size:1.05rem;padding:.55rem .6rem}
+.sendRow{display:flex;gap:.5rem;margin-top:.6rem}.sendRow input{flex:1;min-width:0;padding:.55rem .6rem;font-size:1rem}
+.warn{background:#fff3cd;border:2px solid #e0b84a;border-radius:.5rem;padding:.5rem .7rem;margin:.5rem 0}
+label.btn.wide{display:flex;justify-content:center;cursor:pointer}
+.nextTile[hidden]{display:none!important}

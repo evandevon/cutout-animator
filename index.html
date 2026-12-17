@@ -10,18 +10,18 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 <title>Cutout Animator</title>
-<link rel="stylesheet" href="style.css?v=1.38">
+<link rel="stylesheet" href="style.css?v=1.39">
 <script>/* Version check: iPads can hold on to old copies of the app, even after a refresh. If the site has a newer version
    than this page, load the page again with the new number so every file comes fresh. Once per version, so it can't loop. */
 try{ if(sessionStorage.getItem('ca-updating')==='1') document.documentElement.classList.add('updating'); }catch(_){} // straight back into the Updating cover after the reload
-window.APP_VERSION='1.38';
+window.APP_VERSION='1.39';
 fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{ if(j.v&&j.v!==window.APP_VERSION){ const k='ca-reload-'+j.v; try{ if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,'1'); sessionStorage.setItem('ca-updating','1'); }catch(_){ return; } document.documentElement.classList.add('updating'); const u=new URL(location.href); u.searchParams.set('v',j.v); location.replace(u); } }).catch(()=>{});
 </script>
 </head>
 <body>
 <header id="top">
   <h1><span aria-hidden="true">✂︎</span> Cutout Animator</h1>
-  <span id="ver" title="Version">v1.38</span>
+  <span id="ver" title="Version">v1.39</span>
   <input id="projName" aria-label="Project name" value="My animation" maxlength="60">
   <div class="spacer"></div>
   <button id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
@@ -270,12 +270,39 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
     <div class="dlgBtns"><button id="expCancelRun">Cancel</button></div>
   </div>
   <div id="expDone" hidden>
-    <video id="expVideo" controls playsinline></video>
-    <p id="expNote"></p>
-    <p id="expTech" class="hint" style="font-size:.72rem;opacity:.7;margin:0"></p>
+    <h3 class="doneHead">✅ Your video is ready! <span>Now send it or save it.</span></h3>
+    <div class="doneWrap">
+      <div class="doneWatch"><video id="expVideo" controls playsinline></video><p id="expNote"></p></div>
+      <div class="nextTiles">
+        <button id="expSend" class="nextTile primary"><span class="ic">📤</span><b>Send to my teacher</b><small id="expSendNote">To your class's Classroom Inbox</small></button>
+        <button id="expShare" class="nextTile" hidden><span class="ic">📷</span><b>Save to Photos</b><small id="expShareNote">Keep a copy on this iPad</small></button>
+        <a id="expDl" class="nextTile btn"><span class="ic">⬇️</span><b>Download</b><small id="expDlNote">Save the video file</small></a>
+        <button id="expZip" class="nextTile" hidden><span class="ic">⬇️</span><b>Download all</b><small>All the scene videos, in one zip</small></button>
+      </div>
+    </div>
     <div id="expList"></div>
-    <div class="dlgBtns"><button id="expClose">Close</button><button id="expShare" hidden>Share</button><button id="expZip" class="primary" hidden>Download all (zip)</button><a id="expDl" class="btn primary">Download video</a></div>
+    <p id="expTech" class="hint" style="font-size:.72rem;opacity:.7;margin:0"></p>
+    <div class="dlgBtns"><button id="expClose">Close</button></div>
   </div>
+</dialog>
+
+<dialog id="sendDlg">
+  <div class="dlgHead stickyHead"><h2>📤 Send to my teacher</h2><div class="spacer"></div><button id="sendClose" class="xBtn" aria-label="Close" title="Close">✕</button></div>
+  <div id="sendConnect" hidden>
+    <p><b>First, connect this iPad to your teacher's Classroom Inbox.</b> You only need to do this once.</p>
+    <label class="btn primary wide" id="sendQrLab">📷 Take a photo of the class QR code<input type="file" id="sendQr" accept="image/*" capture="environment" hidden></label>
+    <form id="sendPasteForm" class="sendRow"><input id="sendPaste" placeholder="…or paste the class link here" autocomplete="off"><button class="primary">Connect</button></form>
+    <p id="sendConnectMsg" class="warn" hidden></p>
+  </div>
+  <form id="sendForm" hidden>
+    <label class="stack">Your name (and your partners' names)<input id="sendStudent" maxlength="80" autocomplete="off" placeholder="e.g. Mia and Leo"></label>
+    <label class="stack">Name of your story<input id="sendTitle" maxlength="60" autocomplete="off"></label>
+    <label class="stack">Your class<select id="sendClass"></select></label>
+    <label class="check" id="sendCutzWrap"><input type="checkbox" id="sendCutz"> <span>Also send my project file, so my teacher can open and fix it</span></label>
+    <p id="sendMsg" class="warn" hidden></p>
+    <p class="hint" id="sendSize"></p>
+    <div class="dlgBtns"><button type="button" id="sendOther" class="small">Connect to another class</button><div class="spacer"></div><button id="sendGo" class="primary big">📤 Send</button></div>
+  </form>
 </dialog>
 
 <dialog id="menuDlg">
@@ -384,17 +411,18 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
 <div id="offBar" hidden><span id="offMsg">Saving for offline use…</span><div class="updTrack"><div id="offFill"></div></div></div>
 <div id="updBar" hidden><span>✨ A new version of Cutout Animator is ready.</span><button id="updBtn" class="primary">Update</button></div>
 <div id="toast" role="status" hidden></div>
-<script src="vendor/jszip.js?v=1.38"></script>
-<script src="vendor/mp4-muxer.js?v=1.38"></script>
-<script src="vendor/pdf/pdf.min.js?v=1.38"></script>
-<script src="picture.js?v=1.38"></script>
-<script src="audio.js?v=1.38"></script>
-<script src="cut.js?v=1.38"></script>
-<script src="library/story-art.js?v=1.38"></script>
-<script src="library.js?v=1.38"></script>
-<script src="template.js?v=1.38"></script>
-<script src="weather.js?v=1.38"></script>
-<script src="stagefx.js?v=1.38"></script>
-<script src="app.js?v=1.38"></script>
+<script src="vendor/jszip.js?v=1.39"></script>
+<script src="vendor/mp4-muxer.js?v=1.39"></script>
+<script src="vendor/pdf/pdf.min.js?v=1.39"></script>
+<script src="picture.js?v=1.39"></script>
+<script src="audio.js?v=1.39"></script>
+<script src="cut.js?v=1.39"></script>
+<script src="library/story-art.js?v=1.39"></script>
+<script src="library.js?v=1.39"></script>
+<script src="template.js?v=1.39"></script>
+<script src="weather.js?v=1.39"></script>
+<script src="stagefx.js?v=1.39"></script>
+<script src="inbox.js?v=1.39"></script>
+<script src="app.js?v=1.39"></script>
 </body>
 </html>

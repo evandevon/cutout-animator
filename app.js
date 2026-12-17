@@ -128,7 +128,7 @@ async function projMenu(m){ const v=await ask(m.name||'Project',ago(m.savedAt),[
    newer version: if the app has just come back on screen and nothing is happening, it saves and reloads at once, back
    into the same project; otherwise a small "Update" button appears, so nobody loses a recording or a half-finished step. */
 /* A clear "please wait" popup with a progress meter, for opening projects and backups (and updates). */
-function busy(title,msg,pct){ $('updTitle').textContent=title; $('updMsg').textContent=msg||'Please wait. Don\'t tap anything for a moment.'; showUpdating(pct==null); busyPct(pct||0); }
+function busy(title,msg,pct){ $('updTitle').textContent=title; $('updMsg').textContent=msg||'Please wait. Don\'t tap anything for a moment.'; if(pct==null){ $('updFill').style.width=''; $('updPct').textContent=''; showUpdating(true); } else { showUpdating(false); busyPct(pct); } }
 function busyPct(f){ const p=Math.max(0,Math.min(100,Math.round(f*100))); $('updFill').style.width=p+'%'; $('updPct').textContent=p+'%'; $('updOverlay').classList.remove('indet'); }
 function busyDone(){ busyPct(1); setTimeout(hideUpdating,250); }
 let newVer=null;
@@ -1048,10 +1048,11 @@ async function needName(why){ if(!unnamed(project.name)) return true;
 function saveDownload(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),60000); }
 function usedAssets(){ const u=new Set([...project.cast,...project.backdrops,...(project.storyCast||[]).filter(Boolean).map(x=>x.assetId)]); const ref=r=>{ if(r&&r.startsWith('asset:')) u.add(r.slice(6)); }; project.pads.forEach(ref);
   for(const s of project.scenes){ if(s.backdrop.type==='asset') u.add(s.backdrop.id); ref(s.ambience); ref(s.music); s.items.forEach(i=>u.add(i.assetId)); if(s.script) u.add(s.script); if(s.take){ (s.take.voices||[]).forEach(v=>u.add(v.assetId)); (s.take.fx||[]).forEach(f=>ref(f.ref)); } } for(const id of [...u]){ const a=project.assets[id]; if(a&&a.src) u.add(a.src.id); } return u; }
-async function saveProject(){ if(!await needName('save it')) return; toast('Saving…',60000); const z=new JSZip(),meta={},used=usedAssets();
+async function buildCutz(){ const z=new JSZip(),meta={},used=usedAssets();
   for(const id of used){ const a=project.assets[id]; if(!a) continue; const file='assets/'+id+'.'+extOf(a.blob); z.file(file,a.blob); meta[id]={id,mine:a.mine,libId:a.libId,kind:a.kind,name:a.name,w:a.w,h:a.h,file,type:a.blob.type,libPath:a.libPath,userSound:a.userSound,src:a.src,opacity:a.opacity}; }
   const {assets,...rest}=project; z.file('project.json',JSON.stringify({app:'cutout-animator',...rest,assets:meta}));
-  const blob=await z.generateAsync({type:'blob',compression:'STORE'}); const d=new Date(),st=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+'_'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0');
+  return z.generateAsync({type:'blob',compression:'STORE'}); }
+async function saveProject(){ if(!await needName('save it')) return; toast('Saving…',60000); const blob=await buildCutz(); const d=new Date(),st=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+'_'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0');
   const name=safeName()+'_'+st+'.cutz'; toast('',1);
   /* iPads and iPhones: a download link is ignored by Chrome, and Safari tucks it away in Files › Downloads. The share menu's
      Save to Files lets you pick the folder. It needs a fresh tap (packing the project can take a while), hence the button. */
@@ -1158,7 +1159,44 @@ const estMB=(q,sec)=>sec*(q.vb+q.ab)/8/1048576*1.03+.05;
 function renderQual(total){ const box=$('expQual'); let saved='standard'; try{ saved=localStorage.getItem('ca-expq2')||saved; }catch(_){} if(!QUAL[saved]) saved='standard'; box.innerHTML='';
   for(const [k,q] of Object.entries(QUAL)){ const l=document.createElement('label'),r=document.createElement('input'); r.type='radio'; r.name='expQ'; r.value=k; r.checked=k===saved; r.onchange=()=>{ try{ localStorage.setItem('ca-expq2',k); }catch(_){} };
     const t=document.createElement('span'),b=document.createElement('b'),s=document.createElement('small'); b.textContent=q.label; s.textContent=q.hint; t.append(b,s); const mb=document.createElement('span'); mb.className='mb'; const v=estMB(q,total); mb.textContent='about '+(v<10?v.toFixed(1):Math.round(v))+' MB'; l.append(r,t,mb); box.append(l); } }
-let expResults=[];
+let expResults=[],expHandled=false; // expHandled: the finished video has been sent or saved somewhere
+function markDone(tile,ic,title,note){ tile.classList.add('done'); tile.querySelector('.ic').textContent=ic; tile.querySelector('b').textContent=title; tile.querySelector('small').textContent=note; expHandled=true; }
+/* ---------- 📤 Send to my teacher (Classroom Inbox) ---------- */
+const MBs=n=>(n/1048576).toFixed(n<10*1048576?1:0)+' MB';
+function sendShow(which){ $('sendConnect').hidden=which!=='connect'; $('sendForm').hidden=which!=='form'; }
+async function openSend(){ $('sendMsg').hidden=true; $('sendConnectMsg').hidden=true; if(!$('sendDlg').open) $('sendDlg').showModal();
+  if(!Inbox.connected()){ sendShow('connect'); return; }
+  sendShow('form'); $('sendStudent').value=project.students||''; $('sendTitle').value=unnamed(project.name)?'':project.name;
+  const fill=()=>{ const cs=Inbox.classes(),sel=$('sendClass'),last=Inbox.lastClass(); sel.innerHTML='';
+    if(cs.length!==1){ const o=document.createElement('option'); o.value=''; o.textContent=cs.length?'Choose your class…':'No classes yet: ask your teacher'; sel.append(o); }
+    for(const c of cs){ const o=document.createElement('option'); o.value=Inbox.cKey(c); o.textContent=c.name; sel.append(o); } if(cs.some(c=>Inbox.cKey(c)===last)) sel.value=last; };
+  fill(); Inbox.refresh().then(fill).catch(()=>{});
+  const size=expResults.reduce((a,r)=>a+r.blob.size,0); $('sendSize').textContent=(expResults.length>1?expResults.length+' videos, ':'Video: ')+MBs(size)+'.';
+  setTimeout(()=>{ (!$('sendStudent').value?$('sendStudent'):!$('sendTitle').value?$('sendTitle'):$('sendClass')).focus(); },50); }
+function sendWarn(t){ $('sendMsg').textContent=t; $('sendMsg').hidden=!t; }
+async function sendGo(e){ e.preventDefault(); const student=$('sendStudent').value.trim().replace(/\s+/g,' '),title=$('sendTitle').value.trim(),key=$('sendClass').value,c=Inbox.classes().find(x=>Inbox.cKey(x)===key);
+  if(!student){ sendWarn('Type your name first, so your teacher knows who made it.'); return $('sendStudent').focus(); }
+  if(unnamed(title)){ sendWarn('Give your story a name.'); return $('sendTitle').focus(); }
+  if(!c){ sendWarn('Choose your class, so it goes to the right teacher.'); return $('sendClass').focus(); }
+  sendWarn(''); if(project.name!==title){ project.name=title; $('projName').value=title; } project.students=student; Inbox.setLastClass(key); dirty();
+  if(!navigator.onLine){ sendWarn("This iPad isn't connected to the internet. Connect to the Wi-Fi, then tap Send again. (You can still save the video to Photos.)"); return; }
+  busy('Sending to your teacher…','Checking your teacher\'s inbox…',null);
+  const info=await Inbox.dropInfo(c); if(!info.ok){ hideUpdating(); return sendWarn(Inbox.why(info.error)); }
+  const K=info.info.kinds||{},vmb=K.video&&Number(K.video.mb)||0,pmb=K.project&&Number(K.project.mb)||0;
+  if(!vmb){ hideUpdating(); return sendWarn("Your teacher isn't taking videos in the inbox right now. Save it to Photos instead, or tell your teacher."); }
+  const big=expResults.find(r=>r.blob.size>vmb*1048576);
+  if(big){ hideUpdating(); const order=Object.keys(QUAL); let lastQual='standard'; try{ lastQual=localStorage.getItem('ca-expq2')||lastQual; }catch(_){} const smaller=order[Math.max(0,order.indexOf(lastQual)-1)];
+    const v=await ask('Your video is too big to send',`It's ${MBs(big.blob.size)}, but your teacher's inbox takes videos up to ${vmb} MB. Make it again at a smaller size (it only takes a moment), then send it.`,[['Cancel',null],[lastQual==='small'?'OK':'Make it smaller','smaller','primary']]);
+    if(v==='smaller'&&lastQual!=='small'){ try{ localStorage.setItem('ca-expq2',smaller); }catch(_){} $('sendDlg').close(); $('exportDlg').close(); setTimeout(()=>$('exportBtn').click(),100); } return; }
+  const files=expResults.map(r=>({name:safeName()+(r.label.startsWith('Scene ')?'_scene_'+r.label.slice(6).padStart(2,'0'):'')+'.'+r.ext,blob:r.blob}));
+  if($('sendCutz').checked){ if(!pmb){ hideUpdating(); return sendWarn("Your teacher isn't taking project files right now. Untick it to send just the video."); } const cz=await buildCutz();
+    if(cz.size>pmb*1048576){ hideUpdating(); return sendWarn(`Your project file is ${MBs(cz.size)}, more than the ${pmb} MB your teacher takes. Untick it to send just the video.`); } files.push({name:safeName()+'.cutz',blob:cz}); }
+  const t0=Date.now(); let n=0; const tick=setInterval(()=>{ const s=Math.round((Date.now()-t0)/1000); $('updMsg').textContent=`${files.length>1?'File '+(n+1)+' of '+files.length+' · ':''}${MBs(files[n].blob.size)} · ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}. Keep this page open.`; },500);
+  try{ for(;n<files.length;n++){ const r=await Inbox.send(c,student,files[n].name,files[n].blob);
+      if(!r.ok){ hideUpdating(); return sendWarn(r.error==='refused'?(r.reason||"Your teacher's inbox didn't take this file."):Inbox.why(r.error)); } } }
+  finally{ clearInterval(tick); }
+  busyDone(); $('sendDlg').close(); markDone($('expSend'),'✅','Sent to your teacher','To '+c.name+(files.length>1?' ('+files.length+' files)':''));
+  toast('Sent! Your teacher has it.',3000); }
 function showResult(i){ const r=expResults[i]; $('expVideo').src=r.url; }
 async function runExport(){ const all=project.scenes.filter(inVideo),Q=QUAL[qualPick()],cw=Q.w,chh=Math.round(cw*H/W/2)*2,each=document.querySelector('input[name=expKind]:checked').value==='each'&&all.length>1;
   const jobs=each?all.map(s=>({scenes:[s],n:project.scenes.indexOf(s)+1})):[{scenes:all}]; expCancel=false; expResults.forEach(r=>URL.revokeObjectURL(r.url)); expResults=[];
@@ -1168,6 +1206,7 @@ async function runExport(){ const all=project.scenes.filter(inVideo),Q=QUAL[qual
       const r=await makeOne(J.scenes,total,cw,chh,prog,Q); expResults.push({...r,url:URL.createObjectURL(r.blob),dur:total,name:safeName()+(J.n?`_scene_${String(J.n).padStart(2,'0')}`:'')+'.'+r.ext,label:J.n?'Scene '+J.n:'Whole story'}); }
     window.__lastExport=expResults[0]; window.__lastExports=expResults; const size=expResults.reduce((a,r)=>a+r.blob.size,0),ext=expResults[0].ext;
     showResult(0); const one=expResults.length===1,dl=$('expDl'); dl.hidden=!one; $('expZip').hidden=one; if(one){ dl.href=expResults[0].url; dl.download=expResults[0].name; }
+    expHandled=false; for(const t of document.querySelectorAll('.nextTile')) t.classList.remove('done'); $('expSend').querySelector('b').textContent='Send to my teacher'; $('expSendNote').textContent="To your class's Classroom Inbox"; $('expSend').querySelector('.ic').textContent='📤';
     const list=$('expList'); list.innerHTML=''; if(!one) expResults.forEach((r,i)=>{ const row=document.createElement('div'); row.className='expRow'; const b=document.createElement('b'); b.textContent=`${r.label} (${fmt(r.dur)})`; const w=document.createElement('button'); w.textContent='▶ Watch'; w.onclick=()=>{ showResult(i); $('expVideo').play().catch(()=>{}); }; const a=document.createElement('a'); a.className='btn'; a.textContent='Download'; a.href=r.url; a.download=r.name; row.append(b,w,a); list.append(row); });
     $('expNote').textContent=(one?fmt(expResults[0].dur)+' long, ':expResults.length+' videos, ')+(size/1048576).toFixed(1)+' MB, '+ext.toUpperCase()+'.'+(ext==='webm'?' This browser makes WebM, which plays in Chrome and most editors. Safari or Edge may give you MP4.':'')+(expResults.some(r=>r.jumpy)?' This computer struggled, so the movement may look jumpy. Try the Small quality.':'');
     /* iPads and iPhones: a web page can't put a file in Photos directly, and a download link just opens the video in
@@ -1177,10 +1216,11 @@ async function runExport(){ const all=project.scenes.filter(inVideo),Q=QUAL[qual
     let canShare=false; try{ canShare=navigator.canShare?navigator.canShare({files}):(APPLE_TOUCH&&!!navigator.share); }catch(_){ canShare=APPLE_TOUCH&&!!navigator.share; } const apple=APPLE_TOUCH&&canShare;
     { const S=window.__expStats||{},ua=navigator.userAgent,br=/CriOS/.test(ua)?'Chrome (iPad)':/EdgiOS|Edg\//.test(ua)?'Edge':/FxiOS|Firefox/.test(ua)?'Firefox':/Chrome/.test(ua)?'Chrome':/Safari/.test(ua)?'Safari':'browser';
       $('expTech').textContent=`${br}${APPLE_TOUCH?' on iPad/iPhone':''} · made with the ${S.path||'?'} encoder · share menu ${canShare?'available':'not available'} · v${window.APP_VERSION||''}`; }
-    const sh=$('expShare'); sh.hidden=!canShare; sh.classList.toggle('primary',apple); sh.textContent=apple?(one?'📷 Save to Photos':'📷 Save all to Photos'):'Share';
-    sh.onclick=async()=>{ if(apple) toast('Choose “Save Video” to put it in Photos.',4000); try{ await navigator.share({files}); }catch(e){ if(e&&e.name==='AbortError') return; console.warn(e);
+    const sh=$('expShare'); sh.hidden=!canShare; sh.querySelector('.ic').textContent=apple?'📷':'↗️'; sh.querySelector('b').textContent=apple?(one?'Save to Photos':'Save all to Photos'):'Share'; $('expShareNote').textContent=apple?'Keep a copy on this iPad':'Send it to another app';
+    sh.onclick=async()=>{ if(apple) toast('Choose “Save Video” to put it in Photos.',4000); try{ await navigator.share({files}); markDone(sh,'✓','Saved',apple?'Look in the Photos app':'Shared'); }catch(e){ if(e&&e.name==='AbortError') return; console.warn(e);
         if(APPLE_TOUCH){ dl.hidden=!one; $('expZip').hidden=one; toast("This browser couldn't open the share menu"+(e&&e.name?' ('+e.name+')':'')+'. Use Download instead, or make the video in Safari.',7000); } else toast('Could not open the share menu. Try Download instead.',4000); } };
-    if(apple){ dl.hidden=true; $('expZip').hidden=true; list.querySelectorAll('a.btn').forEach((a,i)=>{ const b=document.createElement('button'); b.textContent='📷 Save'; b.onclick=()=>navigator.share({files:[files[i]]}).catch(()=>{}); a.replaceWith(b); }); }
+    if(apple){ dl.hidden=true; $('expZip').hidden=true; list.querySelectorAll('a.btn').forEach((a,i)=>{ const b=document.createElement('button'); b.textContent='📷 Save'; b.onclick=()=>navigator.share({files:[files[i]]}).then(()=>{ expHandled=true; }).catch(()=>{}); a.replaceWith(b); }); }
+    else list.querySelectorAll('a.btn').forEach(a=>a.addEventListener('click',()=>{ expHandled=true; }));
     $('expRun').hidden=true; $('expDone').hidden=false; }
   catch(e){ $('exportDlg').close(); if(e!==CANCEL){ console.error(e); toast('The video could not be made: '+(e.message||e),8000); } }
   finally{ window.removeEventListener('beforeunload',guard); try{ lock&&lock.release(); }catch(_){} } }
@@ -1373,8 +1413,16 @@ function wire(){
       $('expSlow').textContent=`⏱ This browser has to record the video while it plays, so making it takes about as long as the story (${fmt(len)}), and the screen must stay on this page.`+(APPLE_TOUCH?(crios?' Safari on this iPad makes videos much faster: use 💾 Backup project here, then open the site in Safari and use 📁 My projects › Open a backup file.':' Updating the iPad makes video-making much faster.'):' Chrome, Edge or Safari make videos much faster.'); }
     renderQual(ss.reduce((a,s)=>a+clipOf(s).len,0)); document.querySelector('input[name=expKind][value=all]').checked=true; $('expSetup').hidden=false; $('expRun').hidden=true; $('expDone').hidden=true; $('exportDlg').showModal(); expRel=quiet(); };
   $('exportDlg').addEventListener('close',()=>{ if(expRel){ expRel(); expRel=null; } });
-  $('expCancelRun').onclick=()=>{ expCancel=true; $('expCancelRun').disabled=true; $('expStatus').textContent='Stopping…'; }; $('exportDlg').addEventListener('cancel',e=>{ if(!$('expRun').hidden) e.preventDefault(); }); $('expZip').onclick=downloadZip;
-  $('expCancel').onclick=$('expClose').onclick=()=>{ $('expVideo').pause(); $('exportDlg').close(); }; $('expGo').onclick=runExport;
+  $('expCancelRun').onclick=()=>{ expCancel=true; $('expCancelRun').disabled=true; $('expStatus').textContent='Stopping…'; }; $('exportDlg').addEventListener('cancel',e=>{ if(!$('expRun').hidden) e.preventDefault(); else if(!$('expDone').hidden&&!expHandled){ e.preventDefault(); $('expClose').click(); } }); $('expZip').onclick=()=>{ downloadZip(); markDone($('expZip'),'✓','Downloaded','Look in your Downloads'); };
+  $('expDl').addEventListener('click',()=>markDone($('expDl'),'✓','Downloaded','Look in your Downloads'));
+  $('expSend').onclick=openSend; $('sendClose').onclick=()=>$('sendDlg').close(); $('sendForm').onsubmit=sendGo; $('sendOther').onclick=()=>sendShow('connect');
+  const sendConnect=async text=>{ $('sendConnectMsg').hidden=true; busy('Connecting to your teacher…','',null); const r=await Inbox.connect(text); hideUpdating();
+    if(!r.ok){ $('sendConnectMsg').textContent=r.why; $('sendConnectMsg').hidden=false; return; } toast('Connected to '+r.name,2500); openSend(); };
+  $('sendPasteForm').onsubmit=e=>{ e.preventDefault(); const t=$('sendPaste').value; if(!t.trim()) return; $('sendPaste').value=''; sendConnect(t); };
+  $('sendQr').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return; busy('Reading the QR code…','',null); let t=null; try{ t=await Inbox.qrFromPhoto(f); }catch(_){} hideUpdating();
+    if(!t){ $('sendConnectMsg').textContent=navigator.onLine?"Couldn't find a QR code in that photo. Hold the iPad closer so the code fills most of the picture, and try again.":'Reading QR codes needs the internet the first time. Connect to the Wi-Fi and try again.'; $('sendConnectMsg').hidden=false; return; } sendConnect(t); };
+  $('expCancel').onclick=()=>{ $('expVideo').pause(); $('exportDlg').close(); };
+  $('expClose').onclick=async()=>{ if(!expHandled){ const v=await ask("Your video isn't saved anywhere yet","If you close now, you'll need to make it again. Send it to your teacher or save it first.",[['Close anyway','close','danger'],['Go back','back','primary']]); if(v!=='close') return; } $('expVideo').pause(); $('exportDlg').close(); }; $('expGo').onclick=runExport;
   window.addEventListener('keydown',e=>{
     const tag=e.target.tagName; if(tag==='INPUT'&&e.target.type!=='range'&&e.target.type!=='checkbox'||tag==='SELECT'||document.querySelector('dialog[open]')) return;
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){ e.preventDefault(); e.shiftKey?redo():undo(); return; } if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){ e.preventDefault(); redo(); return; } if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){ e.preventDefault(); saveProject(); return; } if(e.ctrlKey||e.metaKey) return;
