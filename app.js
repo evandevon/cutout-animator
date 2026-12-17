@@ -386,9 +386,12 @@ const centreOf=e=>mapp(e.m,0,0);
 function sliderWire(){
   const mk=(id,get,set,text)=>{ const el=$(id),th=el.querySelector('.vsThumb'),tr=el.querySelector('.vsTrack'); let drag=null;
     const at=e=>{ const r=tr.getBoundingClientRect(); return clamp((e.clientY-r.top)/r.height,0,1); };
-    el.addEventListener('pointerdown',e=>{ if(mode!=='setup') return; e.preventDefault(); checkpoint(); drag=e.pointerId; el.setPointerCapture(e.pointerId); set(at(e)); paintSliders(); dirty(); });
-    el.addEventListener('pointermove',e=>{ if(drag!==e.pointerId) return; set(at(e)); paintSliders(); });
-    const up=e=>{ if(drag!==e.pointerId) return; drag=null; dirty(); }; el.addEventListener('pointerup',up); el.addEventListener('pointercancel',up);
+    /* Only the knob moves it, and it moves from where it was (no jumping): a finger landing on the track, e.g. while
+       reaching for a cutout waiting off stage, goes straight through to the stage underneath. */
+    let y0=0,v0=0; void at;
+    th.addEventListener('pointerdown',e=>{ if(mode!=='setup') return; e.preventDefault(); e.stopPropagation(); checkpoint(); drag=e.pointerId; y0=e.clientY; v0=get(); try{ th.setPointerCapture(e.pointerId); }catch(_){} el.classList.add('grab'); });
+    th.addEventListener('pointermove',e=>{ if(drag!==e.pointerId) return; set(clamp(v0+(e.clientY-y0)/tr.getBoundingClientRect().height,0,1)); paintSliders(); });
+    const up=e=>{ if(drag!==e.pointerId) return; drag=null; el.classList.remove('grab'); dirty(); }; th.addEventListener('pointerup',up); th.addEventListener('pointercancel',up);
     el.addEventListener('keydown',e=>{ const k={ArrowUp:-.05,ArrowDown:.05,PageUp:-.2,PageDown:.2,Home:-1,End:1}[e.key]; if(k==null||mode!=='setup') return; e.preventDefault(); checkpoint(); set(clamp(get()+k,0,1)); paintSliders(); dirty(); });
     el.paint=()=>{ const v=get(); th.style.top=(v*100)+'%'; el.setAttribute('aria-valuenow',Math.round(v*100)); el.setAttribute('aria-valuetext',text(v)); }; };
   mk('todSlider',()=>cur().tod||0,v=>{ const s=cur(); if(v<.01) delete s.tod; else s.tod=Math.round(v*1000)/1000; },
@@ -771,6 +774,7 @@ function mixRow(s){ const sp=mixSpace(),vert=sp.w>=2*46,row=vert?$('mixCol'):$('
    under the stage, so the stage gets that room. They go back to their usual place for recording and Play all. */
 let recHome=null;
 function recBarTo(pv){ const rb=$('recBar'); if(!recHome) recHome={parent:rb.parentNode,next:rb.nextSibling};
+  if(pv&&matchMedia('(max-height:520px) and (orientation:landscape)').matches) pv=false; /* a phone on its side keeps them in the column on the right */
   if(pv){ if(rb.parentNode!==$('trimBar')) $('trimBar').prepend(rb); } else if(rb.parentNode!==recHome.parent) recHome.parent.insertBefore(rb,recHome.next);
   rb.classList.toggle('inTrim',pv); }
 function trimShow(){ const P=playing; volCk=false; const pv=!!(P&&P.preview),n=pv?mixRow(P.scene):0,take=!!(pv&&P.scene.take),on=pv;
@@ -1361,6 +1365,13 @@ function wire(){
   const setLib=v=>{ $('sfxLibWrap').hidden=!v; $('libToggle').checked=v; try{ localStorage.setItem('ca-sfxlib',v?'1':''); }catch(_){} if(!v) stopLibPreview(); };
   try{ setLib(localStorage.getItem('ca-sfxlib')==='1'); }catch(_){ setLib(false); } $('libToggle').onchange=e=>setLib(e.target.checked);
   $('audioBtn').onclick=$('stageAudio').onclick=()=>{ noiseInfo(); $('audioDlg').showModal(); }; $('audioClose').onclick=()=>$('audioDlg').close();
+  /* Phones work on their side. Where the browser allows it (Android, and Home Screen apps there), lock the screen sideways;
+     iPhones can't be locked by a web page, so a full-screen "Turn your phone sideways" message covers the app when upright. */
+  { const phone=()=>Math.min(screen.width,screen.height)<500, o=screen.orientation, canLock=!!(o&&o.lock)&&!/iPhone|iPad|iPod/.test(navigator.userAgent);
+    const lock=()=>{ if(phone()&&canLock) o.lock('landscape').catch(()=>{}); };
+    lock(); document.addEventListener('pointerdown',function once(){ document.removeEventListener('pointerdown',once,true); lock(); },true);
+    $('turnLock').hidden=!canLock;
+    $('turnLock').onclick=async()=>{ try{ if(!document.fullscreenElement&&document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen({navigationUI:'hide'}); await o.lock('landscape'); }catch(_){ toast('Turn the phone yourself, and it will follow.',3000); } }; }
   const fs=document.documentElement; if(!fs.requestFullscreen) $('fsBtn').hidden=true; $('fsBtn').onclick=()=>{ $('menuDlg').close(); document.fullscreenElement?document.exitFullscreen():fs.requestFullscreen().catch(()=>{}); };
   $('addDrawing').onclick=()=>Cut.open('cutout'); $('addBackdrop').onclick=()=>Cut.open('backdrop'); $('addWords').onclick=addWords;
   $('backColor').oninput=e=>{ cur().backdrop={type:'color',color:e.target.value}; renderBack(); dirty(); }; $('backColor').onchange=()=>{};
@@ -1407,7 +1418,7 @@ function wire(){
   $('newBtn').onclick=async()=>{ $('projDlg').close(); if(await newStoredProject()) startPick=false; else showProjects(); };
   $('projBtn').onclick=()=>{ if(mode==='setup') showProjects(); }; $('menuProj').onclick=()=>{ $('menuDlg').close(); showProjects(); }; $('projClose').onclick=()=>$('projDlg').close();
   $('saveBtn').onclick=saveProject; $('openBtn').onclick=()=>$('openInput').click(); /* the list stays open until a backup has actually opened */ $('openInput').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f) openProject(f); };
-  $('scriptView').onclick=()=>$('scriptView').hidden=true; $('tplBtn').onclick=()=>{ $('menuDlg').close(); Template.open(); }; $('menuBtn').onclick=()=>$('menuDlg').showModal(); $('menuClose').onclick=()=>$('menuDlg').close(); $('helpBtn').onclick=()=>{ $('menuDlg').close(); $('helpDlg').showModal(); }; $('helpClose').onclick=()=>$('helpDlg').close();
+  $('scriptView').onclick=()=>$('scriptView').hidden=true; $('tplBtn').onclick=()=>{ $('menuDlg').close(); Template.open(); }; $('menuBtn').onclick=()=>{ $('menuVer').textContent='Cutout Animator '+$('ver').textContent; $('menuDlg').showModal(); }; $('menuClose').onclick=()=>$('menuDlg').close(); $('helpBtn').onclick=()=>{ $('menuDlg').close(); $('helpDlg').showModal(); }; $('helpClose').onclick=()=>$('helpDlg').close();
   $('exportBtn').onclick=async()=>{ const ss=project.scenes.filter(inVideo); if(!ss.length){ toast('Record a scene first.'); return; } if(!await needName('make the video')) return; const skipped=project.scenes.length-ss.length; $('expInfo').textContent=`${ss.length} scene${ss.length>1?'s':''}, ${fmt(ss.reduce((a,s)=>a+clipOf(s).len,0))} long.`+(skipped?` ${skipped} scene${skipped>1?'s have':' has'} no recording (or one too short to see) and will be skipped.`:''); $('expKindWrap').hidden=ss.length<2;
     { const fast=typeof VideoEncoder!=='undefined'&&typeof AudioEncoder!=='undefined',len=ss.reduce((a,s)=>a+clipOf(s).len,0),crios=/CriOS/.test(navigator.userAgent); $('expSlow').hidden=fast;
       $('expSlow').textContent=`⏱ This browser has to record the video while it plays, so making it takes about as long as the story (${fmt(len)}), and the screen must stay on this page.`+(APPLE_TOUCH?(crios?' Safari on this iPad makes videos much faster: use 💾 Backup project here, then open the site in Safari and use 📁 My projects › Open a backup file.':' Updating the iPad makes video-making much faster.'):' Chrome, Edge or Safari make videos much faster.'); }
