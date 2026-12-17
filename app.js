@@ -604,11 +604,14 @@ async function startRecording(layer,again,noVoice){
   if(micOK){ await Sound.micReady(); Sound.micCollect(); } // listen from the countdown on, so the voice is there from the very first moment
   countCancel=false; $('stopBtn').lastChild.textContent=' Cancel'; $('stopBtn').querySelector('.sq').hidden=true; $('stopBtn').classList.add('cancel'); $('countdown').classList.add('canCancel');
   const buf=await preload(scene); for(const r of scenePads(scene)) Sound.buffer(r,project.assets).catch(()=>{});
-  for(const n of [3,2,1]){ if(countCancel) break; $('countdown').innerHTML=n+'<small>Tap to cancel</small>'; await new Promise(r=>{ countWake=r; setTimeout(r,700); }); }
+  for(const n of [3,2,1]){ if(countCancel) break; $('countdown').innerHTML=n+(micOK?'<span class="shh">🤫 Shh! Total silence…</span>':'')+'<small>Tap to cancel</small>'; await new Promise(r=>{ countWake=r; setTimeout(r,700); }); }
   countWake=null; $('stopBtn').classList.remove('cancel'); $('countdown').classList.remove('canCancel'); $('countdown').hidden=true;
   if(countCancel||mode!=='count'){ cancelCount(); return; }
   /* The countdown doubles as a microphone test, so a dead microphone is caught before any animating, not after:
      a working one always picks up a little room noise, even when nobody is talking. */
+  /* ...and the silent countdown is also a sample of the room's background noise, used for noise removal. A sample the
+     teacher recorded on purpose (Audio settings) is kept instead. */
+  if(micOK){ const P=Sound.micNoise(); if(P&&!(project.noise&&project.noise.manual)){ P.when=Date.now(); P.auto=true; project.noise=P; Sound.setNoise(P); } }
   if(micOK){ const pk=Sound.micPeek(); if(!pk.n||pk.peak<.0002){ Sound.micDiscard(); micOK=false; Sound.micStop(); mode='setup'; setLive(false); $('stopBtn').lastChild.textContent=' Stop'; $('stopBtn').querySelector('.sq').hidden=false; refreshAll(); micUI();
       const v=await ask("🎤 The microphone isn't picking anything up",'It is switched on but hearing nothing, not even the room. Check nothing is covering it, and that no other app (a call, FaceTime, Siri or a recording app) is using it. On an iPad, check Settings › Apps › Safari (or Chrome) › Microphone is allowed.',[['Cancel',null],['Record without voice','no'],['Try again','again','primary']]);
       if(v==='again') startRecording(layer,true); else if(v==='no') startRecording(layer,true,true); return; } }
@@ -692,14 +695,14 @@ async function micReadyForRec(){
     const blocked=why==='NotAllowedError'||why==='SecurityError';
     const v=await ask("🎤 The microphone isn't working",blocked?'This website isn\'t allowed to use the microphone. On an iPad: Settings › Apps › Safari (or Chrome) › Microphone › Allow, then come back and tap Try again.':'No microphone could be found, or another app is using it (a call, FaceTime, Siri or a recording app). Close the other app, then tap Try again.',[['Cancel',null],['Record without voice','no'],['Try again','again','primary']]);
     if(v==='no') return false; if(!v) return null; } }
-function noiseInfo(){ const P=project.noise; $('noiseInfo').textContent=P?'✓ Noise sample saved with this project'+(P.when?' ('+new Date(P.when).toLocaleDateString()+')':'')+'.':'No noise sample yet.'; $('noiseClear').hidden=!P; }
+function noiseInfo(){ const P=project.noise; $('noiseInfo').textContent=!P?'No noise sample yet: one is taken during each recording\'s silent countdown.':P.manual?'✓ Your noise sample is saved with this project'+(P.when?' ('+new Date(P.when).toLocaleDateString()+')':'')+'.':'✓ Using the noise heard in the last recording\'s countdown. Record your own sample to use that instead.'; $('noiseClear').hidden=!(P&&P.manual); }
 async function recordNoise(){ if(mode!=='setup') return; const b=$('noiseRec'); b.disabled=true;
   try{ const ok=await micReadyForRec(); if(!ok){ return; } await Sound.micReady(); Sound.micCollect();
     for(const n of [3,2,1]){ b.textContent='🤫 Shh… listening '+n; await new Promise(r=>setTimeout(r,1000)); }
     const raw=Sound.micRaw(); if(!raw||raw.length<Sound.audioCtx().sampleRate){ toast("Nothing came from the microphone. Try again.",3000); return; }
     const pk=raw.reduce((m,v)=>Math.max(m,Math.abs(v)),0); if(pk<.0002){ toast("The microphone heard nothing at all. Check it's working, then try again.",3500); return; }
     const P=Sound.noiseProfile(raw); if(!P){ toast('That was too short. Try again.',2500); return; }
-    P.when=Date.now(); project.noise=P; Sound.setNoise(P); $('denoiseToggle').checked=true; try{ localStorage.setItem('ca-denoise','1'); }catch(_){} Sound.setDenoise(true); noiseInfo(); dirty(); toast('Noise sample saved. Press Preview to hear the difference.',3000); }
+    P.when=Date.now(); P.manual=true; project.noise=P; Sound.setNoise(P); $('denoiseToggle').checked=true; try{ localStorage.setItem('ca-denoise','1'); }catch(_){} Sound.setDenoise(true); noiseInfo(); dirty(); toast('Noise sample saved. Press Preview to hear the difference.',3000); }
   finally{ b.disabled=false; b.textContent='🎙️ Record a noise sample'; if(!keepMic()){ Sound.micStop(); micUI(); } } }
 async function micOn(){ if(!$('voiceOn').checked) return; try{ await Sound.micStart(micPref()); micUI(); await micList(); }catch(e){ console.warn(e); micUI(e.name==='NotAllowedError'?'Microphone is blocked in the browser settings':"Can't find a microphone"); } }
 /* Holding the microphone open makes Windows treat the browser as a phone call, and many laptops then mute
@@ -1303,7 +1306,7 @@ function wire(){
   window.addEventListener('wheel',e=>{ if(e.ctrlKey) e.preventDefault(); },{passive:false}); // trackpad pinch on laptops
   const pref=(k,v)=>{ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(_){ return null; } };
   /* background noise removal: a setting on this iPad; the noise sample belongs to the project (it's the room it was recorded in) */
-  Sound.setDenoise(pref('ca-denoise')==='1'); $('denoiseToggle').checked=Sound.denoise; $('denoiseToggle').onchange=e=>{ pref('ca-denoise',e.target.checked?'1':'0'); Sound.setDenoise(e.target.checked); };
+  Sound.setDenoise(pref('ca-denoise')!=='0'); // on unless switched off: every recording now brings its own noise sample $('denoiseToggle').checked=Sound.denoise; $('denoiseToggle').onchange=e=>{ pref('ca-denoise',e.target.checked?'1':'0'); Sound.setDenoise(e.target.checked); };
   $('noiseRec').onclick=recordNoise; $('noiseClear').onclick=()=>{ delete project.noise; Sound.setNoise(null); noiseInfo(); dirty(); };
   Sound.setGate(pref('ca-gate')!=='0'); $('gateToggle').checked=Sound.gate; $('gateToggle').onchange=e=>{ pref('ca-gate',e.target.checked?'1':'0'); Sound.setGate(e.target.checked); };
   Sound.setAec(pref('ca-aec')==='1'); $('aecToggle').checked=Sound.aec;
@@ -1316,7 +1319,7 @@ function wire(){
   $('menuBtn').addEventListener('click',fillOut);
   const setLib=v=>{ $('sfxLibWrap').hidden=!v; $('libToggle').checked=v; try{ localStorage.setItem('ca-sfxlib',v?'1':''); }catch(_){} if(!v) stopLibPreview(); };
   try{ setLib(localStorage.getItem('ca-sfxlib')==='1'); }catch(_){ setLib(false); } $('libToggle').onchange=e=>setLib(e.target.checked);
-  $('audioBtn').onclick=()=>{ noiseInfo(); $('audioDlg').showModal(); }; $('audioClose').onclick=()=>$('audioDlg').close();
+  $('audioBtn').onclick=$('stageAudio').onclick=()=>{ noiseInfo(); $('audioDlg').showModal(); }; $('audioClose').onclick=()=>$('audioDlg').close();
   const fs=document.documentElement; if(!fs.requestFullscreen) $('fsBtn').hidden=true; $('fsBtn').onclick=()=>{ $('menuDlg').close(); document.fullscreenElement?document.exitFullscreen():fs.requestFullscreen().catch(()=>{}); };
   $('addDrawing').onclick=()=>Cut.open('cutout'); $('addBackdrop').onclick=()=>Cut.open('backdrop'); $('addWords').onclick=addWords;
   $('backColor').oninput=e=>{ cur().backdrop={type:'color',color:e.target.value}; renderBack(); dirty(); }; $('backColor').onchange=()=>{};

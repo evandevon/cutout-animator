@@ -10,18 +10,18 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 <title>Cutout Animator</title>
-<link rel="stylesheet" href="style.css?v=1.35">
+<link rel="stylesheet" href="style.css?v=1.36">
 <script>/* Version check: iPads can hold on to old copies of the app, even after a refresh. If the site has a newer version
    than this page, load the page again with the new number so every file comes fresh. Once per version, so it can't loop. */
 try{ if(sessionStorage.getItem('ca-updating')==='1') document.documentElement.classList.add('updating'); }catch(_){} // straight back into the Updating cover after the reload
-window.APP_VERSION='1.35';
+window.APP_VERSION='1.36';
 fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{ if(j.v&&j.v!==window.APP_VERSION){ const k='ca-reload-'+j.v; try{ if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,'1'); sessionStorage.setItem('ca-updating','1'); }catch(_){ return; } document.documentElement.classList.add('updating'); const u=new URL(location.href); u.searchParams.set('v',j.v); location.replace(u); } }).catch(()=>{});
 </script>
 </head>
 <body>
 <header id="top">
   <h1><span aria-hidden="true">✂︎</span> Cutout Animator</h1>
-  <span id="ver" title="Version">v1.35</span>
+  <span id="ver" title="Version">v1.36</span>
   <input id="projName" aria-label="Project name" value="My animation" maxlength="60">
   <div class="spacer"></div>
   <button id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
@@ -91,6 +91,7 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
       <canvas id="stage" tabindex="0" role="application" aria-label="Stage. Use Tab to choose a cutout, arrow keys to move it, square brackets to resize, comma and full stop to turn, F to flip."></canvas>
       <div id="teachHint" hidden>Drag it the way it should move. Bring it back to the start, then let go.</div>
       <div id="countdown" hidden aria-live="assertive"></div>
+      <button id="stageAudio" class="stageGear" title="Audio settings" aria-label="Audio settings">⚙️</button>
       <div id="todSlider" class="vSlider" role="slider" tabindex="0" aria-label="Time of day" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" hidden title="Day and night: slide down for sunset and night"><span class="vsEnd">☀️</span><div class="vsTrack day"><span class="vsThumb">◉</span></div><span class="vsEnd">🌙</span></div>
       <div id="seaSlider" class="vSlider" role="slider" tabindex="0" aria-label="Sea level" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" hidden title="Sea level: slide up to add water. All the way down: no sea"><span class="vsEnd">🌊</span><div class="vsTrack sea"><span class="vsThumb">◉</span></div><span class="vsEnd">⤓</span></div>
       <div id="mixCol" role="group" aria-label="Volume for this scene" hidden></div>
@@ -326,7 +327,7 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
     <label class="check"><input type="checkbox" id="gateToggle" checked> <span>Quieten hiss between words in voice recordings</span> <small>(also works on recordings already made: switch it on or off, then press Preview to compare)</small></label>
     <label class="check"><input type="checkbox" id="denoiseToggle"> <span>Remove background noise from voices: hum, cicadas, fans, air-con</span> <small>(works on recordings already made too)</small></label>
     <div class="noiseRow"><button id="noiseRec">🎙️ Record a noise sample</button><span id="noiseInfo" class="hint"></span><button id="noiseClear" class="small" hidden>Forget it</button></div>
-    <p class="hint">For the best result, record a noise sample: stay quiet for 3 seconds while it listens to the room. Without one, it guesses the noise from the quiet moments in each recording.</p>
+    <p class="hint">The room's background noise is sampled automatically during each recording's silent 3-2-1 countdown. For an even better result, record a noise sample here once: it's used instead of the automatic one.</p>
     <label class="check"><input type="checkbox" id="aecToggle"> Microphone clean-up (echo cancelling and auto volume)</label>
     <h3>Sound effects</h3>
     <label class="check"><input type="checkbox" id="libToggle"> 🔊 Show the sound effect library</label>
@@ -383,17 +384,17 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
 <div id="offBar" hidden><span id="offMsg">Saving for offline use…</span><div class="updTrack"><div id="offFill"></div></div></div>
 <div id="updBar" hidden><span>✨ A new version of Cutout Animator is ready.</span><button id="updBtn" class="primary">Update</button></div>
 <div id="toast" role="status" hidden></div>
-<script src="vendor/jszip.js?v=1.35"></script>
-<script src="vendor/mp4-muxer.js?v=1.35"></script>
-<script src="vendor/pdf/pdf.min.js?v=1.35"></script>
-<script src="picture.js?v=1.35"></script>
-<script src="audio.js?v=1.35"></script>
-<script src="cut.js?v=1.35"></script>
-<script src="library/story-art.js?v=1.35"></script>
-<script src="library.js?v=1.35"></script>
-<script src="template.js?v=1.35"></script>
-<script src="weather.js?v=1.35"></script>
-<script src="stagefx.js?v=1.35"></script>
-<script src="app.js?v=1.35"></script>
+<script src="vendor/jszip.js?v=1.36"></script>
+<script src="vendor/mp4-muxer.js?v=1.36"></script>
+<script src="vendor/pdf/pdf.min.js?v=1.36"></script>
+<script src="picture.js?v=1.36"></script>
+<script src="audio.js?v=1.36"></script>
+<script src="cut.js?v=1.36"></script>
+<script src="library/story-art.js?v=1.36"></script>
+<script src="library.js?v=1.36"></script>
+<script src="template.js?v=1.36"></script>
+<script src="weather.js?v=1.36"></script>
+<script src="stagefx.js?v=1.36"></script>
+<script src="app.js?v=1.36"></script>
 </body>
 </html>

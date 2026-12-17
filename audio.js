@@ -260,6 +260,14 @@ const Sound = (() => {
   const HANN=(()=>{ const w=new Float32Array(FN); for(let i=0;i<FN;i++) w[i]=.5-.5*Math.cos(2*Math.PI*i/FN); return w; })();
   function spectra(a,each){ const re=new Float64Array(FN),im=new Float64Array(FN); for(let p=-FN+HOP;p<a.length;p+=HOP){ for(let i=0;i<FN;i++){ const k=p+i; re[i]=k>=0&&k<a.length?a[k]*HANN[i]:0; im[i]=0; } fft(re,im,false); each(p,re,im); } }
   // A noise fingerprint: the typical strength of each band.
+  /* From the countdown, when everyone is meant to be silent: the room's noise, measured band by band. It takes a quiet
+     moment of each band (not the average), so a whisper or a chair scrape during the countdown doesn't spoil it. */
+  function micNoise(skip=.35){ const ch=mic.chunks||[]; if(!ch.length) return null; const sr=audioCtx().sampleRate; let drop=Math.round(skip*sr),parts=[];
+    for(const {d} of ch){ if(drop>=d.length){ drop-=d.length; continue; } parts.push(drop?d.subarray(drop):d); drop=0; }
+    const n=parts.reduce((x,y)=>x+y.length,0); if(n<sr*.8) return null; const a=new Float32Array(n); let o=0; for(const p of parts){ a.set(p,o); o+=p.length; }
+    const cols=[]; spectra(a,(p,re,im)=>{ if(p<0||p+FN>a.length) return; const m=new Float32Array(FN/2+1); for(let k=0;k<=FN/2;k++) m[k]=Math.hypot(re[k],im[k]); cols.push(m); });
+    if(cols.length<6) return null; const mag=[],tmp=new Float32Array(cols.length); for(let k=0;k<=FN/2;k++){ for(let j=0;j<cols.length;j++) tmp[j]=cols[j][k]; tmp.sort(); mag.push(+tmp[Math.floor(cols.length*.35)].toPrecision(4)); }
+    return {sr,mag}; }
   function noiseProfile(a,sr){ const acc=new Float64Array(FN/2+1); let n=0; spectra(a,(p,re,im)=>{ if(p<0||p+FN>a.length) return; for(let k=0;k<=FN/2;k++) acc[k]+=Math.hypot(re[k],im[k]); n++; }); if(!n) return null; return {sr,mag:Array.from(acc,v=>+(v/n).toPrecision(4))}; }
   function profileFor(sr,a){ let P=S.noise;
     if(!P){ // no sample: learn it from the quietest fifth of the recording, band by band
@@ -318,5 +326,5 @@ const Sound = (() => {
   function setGate(v){ S.gate=!!v; }
   function setSink(id){ S.sink=id||''; if(ctx&&ctx.setSinkId) ctx.setSinkId(S.sink).catch(()=>{}); }
   function testTone(){ const c=audioCtx(),t=c.currentTime+.05; [523.25,659.25,783.99].forEach((f,i)=>{ const o=c.createOscillator(),g=c.createGain(); o.type='triangle'; o.frequency.value=f; g.gain.setValueAtTime(0,t+i*.18); g.gain.linearRampToValueAtTime(.35,t+i*.18+.02); g.gain.exponentialRampToValueAtTime(.001,t+i*.18+.5); o.connect(g); g.connect(master(c)); o.start(t+i*.18); o.stop(t+i*.18+.55); }); }
-  return {get aec(){ return S.aec; },get gate(){ return S.gate; },get denoise(){ return S.denoise; },setNoise,setDenoise,micRaw,noiseProfile:a=>noiseProfile(a,audioCtx().sampleRate),wake,setAec,setGate,micDiscard,micPeek,setSink,testTone,canPickOutput:typeof AudioContext!=='undefined'&&'setSinkId' in AudioContext.prototype,wav,master,AMBIENCE,MUSIC,audioCtx,buffer,schedule,refsFor,mic,micStart,micReady,micCollect,micCollecting,micTake,micTakeTrimmed,micStop};
+  return {get aec(){ return S.aec; },get gate(){ return S.gate; },get denoise(){ return S.denoise; },micNoise,setNoise,setDenoise,micRaw,noiseProfile:a=>noiseProfile(a,audioCtx().sampleRate),wake,setAec,setGate,micDiscard,micPeek,setSink,testTone,canPickOutput:typeof AudioContext!=='undefined'&&'setSinkId' in AudioContext.prototype,wav,master,AMBIENCE,MUSIC,audioCtx,buffer,schedule,refsFor,mic,micStart,micReady,micCollect,micCollecting,micTake,micTakeTrimmed,micStop};
 })();

@@ -337,3 +337,8 @@ html.updating #updOverlay{display:grid}
 #updPct{font-size:.85rem;color:var(--muted);min-height:1em}
 #offBar{position:fixed;left:.8rem;bottom:.8rem;z-index:1500;background:var(--card,#fff);border:2px solid var(--line,#ddd);border-radius:.8rem;padding:.4rem .7rem;width:15rem;font-size:.8rem;font-weight:700;display:flex;flex-direction:column;gap:.3rem;box-shadow:0 3px 10px #0002}
 #offBar[hidden]{display:none}
+
+#countdown .shh{font-size:max(1.2rem,min(5vh,2.2rem));font-weight:800;margin-top:.3em;background:#0007;padding:.2em .7em;border-radius:2em}
+.stageGear{position:absolute;right:.5rem;bottom:.5rem;z-index:4;width:2.4rem;height:2.4rem;min-height:0;min-width:0;padding:0;border-radius:50%;font-size:1.15rem;background:#ffffff22;border:1px solid #ffffff33;box-shadow:none;opacity:.6;color:#fff}
+.stageGear:hover,.stageGear:focus-visible{opacity:1;background:#ffffff44}
+body.live .stageGear{display:none}
