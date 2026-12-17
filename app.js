@@ -65,19 +65,24 @@ async function autosave(){ if(mode!=='setup') return dirty(); if(!project.pid) p
 /* If some pictures or sounds can't be read (iPads sometimes can't, just after waking or opening the app), say so plainly
    and offer to try again or reload the app straight back into this project, rather than opening it with gaps. */
 const plural=(n,one,many)=>n+' '+(n===1?one:many);
-async function loadTrouble(name,n,total){ hideUpdating();
-  return ask('⚠️ Some of “'+name+'” didn\'t load',plural(n,'picture or sound','pictures or sounds')+' (out of '+total+") couldn't be read from this device's storage. This usually happens just after the iPad wakes up, and trying again normally fixes it. Nothing has been lost yet.",
-    [['Carry on without them','carry'],['🔄 Reload the app','reload'],['🔁 Try again','again','primary']]); }
-function reloadInto(pid){ try{ sessionStorage.setItem('ca-resume',pid); }catch(_){} location.reload(); }
+/* First time: Try again or Reload. Once one of those has been tried and it still fails, "Use anyway" appears too, to open
+   the project without the missing pieces so it can be fixed (put back or replace them). */
+async function loadTrouble(name,n,total,tried){ hideUpdating(); const what=plural(n,'picture or sound','pictures or sounds')+' (out of '+total+')';
+  return tried
+    ? ask('⚠️ Some of “'+name+'” still won\'t load',what+" still couldn't be read. You can try once more, or use the project anyway and fix it: the missing cutouts, backdrops or sounds will be blank or silent, so add them again or swap in new ones.",[['✏️ Use anyway','carry'],['🔄 Reload the app','reload'],['🔁 Try again','again','primary']])
+    : ask('⚠️ Some of “'+name+'” didn\'t load',what+" couldn't be read from this device's storage. This usually happens just after the iPad wakes up, and trying again normally fixes it. Nothing has been lost yet.",[['🔄 Reload the app','reload'],['🔁 Try again','again','primary']]); }
+function reloadInto(pid){ try{ sessionStorage.setItem('ca-resume',pid); sessionStorage.setItem('ca-retried',pid); }catch(_){} location.reload(); }
 async function openStored(pid){ if(mode!=='setup') return false; if(project.pid===pid) return true;
   try{ await autosave(); }catch(_){}
+  let retried=false; try{ retried=sessionStorage.getItem('ca-retried')===pid; sessionStorage.removeItem('ca-retried'); }catch(_){} // came back from Reload the app
   for(let tries=0;;tries++){ busy('Opening your project…',tries?'Trying again…':'',0); let p,missing,failed;
     try{ busyPct(.05); p=await loadStored(pid); if(!p){ hideUpdating(); toast("That project couldn't be found.",3000); return false; } busyPct(.12);
       missing=await settleBlobs(p,f=>busyPct(.12+.38*f)); }catch(e){ hideUpdating(); throw e; }
-    if(missing){ const total=Object.keys(p.assets||{}).length,v=await loadTrouble(p.name,missing,total);
+    if(missing){ const total=Object.keys(p.assets||{}).length,v=await loadTrouble(p.name,missing,total,retried||tries>0);
       if(v==='again'){ await new Promise(r=>setTimeout(r,600)); continue; } if(v==='reload'){ reloadInto(pid); return false; } if(!v) return false; busy('Opening your project…','',.5); }
     failed=await adopt(p,f=>busyPct(.5+.48*f));
-    while(failed.length){ const v=await loadTrouble(p.name,failed.length,Object.keys(p.assets||{}).length);
+    let picTries=retried||tries>0?1:0;
+    while(failed.length){ const v=await loadTrouble(p.name,failed.length,Object.keys(p.assets||{}).length,picTries++>0);
       if(v==='reload'){ reloadInto(pid); return false; } if(v!=='again') break;
       busy('Opening your project…','Trying again…',0); const again=failed; failed=[]; let k=0; for(const a of again){ try{ await loadImg(a); }catch(_){ failed.push(a); } busyPct(++k/again.length); } }
     break; }
