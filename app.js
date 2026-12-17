@@ -62,11 +62,28 @@ async function autosave(){ if(mode!=='setup') return dirty(); if(!project.pid) p
     await kv(st=>{ st.put({...project,assets:cleanAssets(project.assets),savedAt:now,curId},'p:'+pid); st.put(meta,'m:'+pid); st.put(pid,'last'); },'readwrite'); stored.add(pid); }
   catch(e){ console.warn('autosave',e); if(e&&/quota/i.test(e.name+e.message)) toast('This iPad is running out of space for projects. Back up and delete some old ones in 📁 My projects.',8000); } }
 /* Switch projects: the one open now is saved first, then the other is read in (pictures and sounds checked as on Carry on). */
-async function openStored(pid){ if(mode!=='setup') return false; if(project.pid===pid) return true; busy('Opening your project…','',0);
-  try{ await autosave(); busyPct(.05); const p=await loadStored(pid); if(!p){ hideUpdating(); toast("That project couldn't be found.",3000); return false; } busyPct(.12);
-  var missing=await settleBlobs(p,f=>busyPct(.12+.38*f)); await adopt(p,f=>busyPct(.5+.48*f)); }catch(e){ hideUpdating(); throw e; } busyDone(); stored.add(pid); undoStack=[]; redoStack=[]; undoBtns(); refreshAll(); renderScenes(); $('toast').hidden=true;
+/* If some pictures or sounds can't be read (iPads sometimes can't, just after waking or opening the app), say so plainly
+   and offer to try again or reload the app straight back into this project, rather than opening it with gaps. */
+const plural=(n,one,many)=>n+' '+(n===1?one:many);
+async function loadTrouble(name,n,total){ hideUpdating();
+  return ask('⚠️ Some of “'+name+'” didn\'t load',plural(n,'picture or sound','pictures or sounds')+' (out of '+total+") couldn't be read from this device's storage. This usually happens just after the iPad wakes up, and trying again normally fixes it. Nothing has been lost yet.",
+    [['Carry on without them','carry'],['🔄 Reload the app','reload'],['🔁 Try again','again','primary']]); }
+function reloadInto(pid){ try{ sessionStorage.setItem('ca-resume',pid); }catch(_){} location.reload(); }
+async function openStored(pid){ if(mode!=='setup') return false; if(project.pid===pid) return true;
+  try{ await autosave(); }catch(_){}
+  for(let tries=0;;tries++){ busy('Opening your project…',tries?'Trying again…':'',0); let p,missing,failed;
+    try{ busyPct(.05); p=await loadStored(pid); if(!p){ hideUpdating(); toast("That project couldn't be found.",3000); return false; } busyPct(.12);
+      missing=await settleBlobs(p,f=>busyPct(.12+.38*f)); }catch(e){ hideUpdating(); throw e; }
+    if(missing){ const total=Object.keys(p.assets||{}).length,v=await loadTrouble(p.name,missing,total);
+      if(v==='again'){ await new Promise(r=>setTimeout(r,600)); continue; } if(v==='reload'){ reloadInto(pid); return false; } if(!v) return false; busy('Opening your project…','',.5); }
+    failed=await adopt(p,f=>busyPct(.5+.48*f));
+    while(failed.length){ const v=await loadTrouble(p.name,failed.length,Object.keys(p.assets||{}).length);
+      if(v==='reload'){ reloadInto(pid); return false; } if(v!=='again') break;
+      busy('Opening your project…','Trying again…',0); const again=failed; failed=[]; let k=0; for(const a of again){ try{ await loadImg(a); }catch(_){ failed.push(a); } busyPct(++k/again.length); } }
+    break; }
+  busyDone(); stored.add(pid); undoStack=[]; redoStack=[]; undoBtns(); refreshAll(); renderScenes(); $('toast').hidden=true;
   try{ await kv(st=>st.put(pid,'last'),'readwrite'); }catch(_){}
-  startPick=false; if(missing) toast(missing+(missing>1?' pictures or sounds':' picture or sound')+" couldn't be loaded. Reload the page to try again.",6000); else toast('Opened “'+project.name+'”',1800); return true; }
+  startPick=false; toast('Opened “'+project.name+'”',1800); return true; }
 /* Every new project is named straight away, so it can be found again (and isn't named later after the next child). */
 async function askNewName(canCancel,back){ for(;;){ const inp=$('askInput'); inp.maxLength=60; inp.placeholder='e.g. Mia – The Kite in the Tree';
     const p=ask('Name your new project','Put your name and the name of your story, so you can find it again.',[...(canCancel?[['Cancel',null]]:[]),...(back?[['📁 Back to my projects','__back']]:[]),['✓ Start','__input','primary']],'');
@@ -1049,15 +1066,15 @@ async function openProject(file){ busy('Opening the backup…',file.name,0); let
     const ids=Object.keys(metas); let done=0;
     for(const id in metas){ busyPct(.2+.3*(done++/Math.max(1,ids.length))); const m=metas[id],f=m&&m.file&&z.file(m.file); if(!f){ lost++; continue; } try{ const b=await f.async('arraybuffer'); p.assets[id]={...m,blob:new Blob([b],{type:m.type||''})}; }catch(e){ console.warn(e); lost++; } }
     stage='adopt'; p.cast=p.cast||[]; p.backdrops=p.backdrops||[]; await autosave(); p.pid=newPid(); // a backup comes in as its own project in My projects
-    await adopt(p,f=>busyPct(.5+.48*f)); busyDone(); startPick=false; if($('projDlg').open) $('projDlg').close(); undoStack=[]; redoStack=[]; refreshAll(); renderScenes(); dirty();
-    toast(lost?`Opened ${p.name}, but ${lost} picture${lost>1?'s or sounds':' or sound'} inside it couldn't be read.`:'Opened '+p.name,lost?6000:2500); }
+    const bad=await adopt(p,f=>busyPct(.5+.48*f)); lost+=bad.length; busyDone(); startPick=false; if($('projDlg').open) $('projDlg').close(); undoStack=[]; redoStack=[]; refreshAll(); renderScenes(); dirty();
+    if(lost){ hideUpdating(); await ask('⚠️ Part of this backup is missing',`“${p.name}” opened, but ${plural(lost,'picture or sound','pictures or sounds')} inside the backup file couldn't be read, so they're left out. The file may be damaged, or it didn't finish saving. If you have another copy of the backup, try opening that one.`,[['OK',1,'primary']]); } else toast('Opened '+p.name,2500); }
   catch(e){ hideUpdating(); console.warn('Open project failed at',stage,e);
     const msg=stage==='read'?`Couldn't read "${file.name}". If it's in iCloud Drive or Google Drive, open the Files app and tap it once so it downloads, then try again.`
       :stage==='zip'?`"${file.name}" isn't a Cutout Animator project file (.cutz), or it's damaged.`
       :stage==='project'?`"${file.name}" is a zip file, but not a Cutout Animator project.`
       :`"${file.name}" is a project, but something in it couldn't be opened (${(e&&e.message)||e}).`;
     toast(msg,9000); } }
-async function adopt(p,onPic){ imgs.clear(); hitMaps.clear(); p.assets=cleanAssets(p.assets||{}); p.mix=p.mix||{voice:1,ambience:.5,music:.4,fx:1}; project=p; curId=p.curId&&p.scenes.find(s=>s.id===p.curId)?p.curId:p.scenes[0].id; delete project.curId; delete project.savedAt; Sound.setNoise(project.noise); project.pads=project.pads||[]; for(const s of project.scenes) if(!s.pads) s.pads=[...project.pads]; /* older projects showed every button on every scene */ for(const s of project.scenes) for(const i of s.items) if(i.alive){ i.anim='sway'; delete i.alive; } selId=null; const pics=Object.values(project.assets).filter(a=>a.kind!=='audio'); let n=0; for(const a of pics){ try{ await loadImg(a); }catch(_){ } if(onPic) onPic(++n/pics.length); } }
+async function adopt(p,onPic){ imgs.clear(); hitMaps.clear(); p.assets=cleanAssets(p.assets||{}); p.mix=p.mix||{voice:1,ambience:.5,music:.4,fx:1}; project=p; curId=p.curId&&p.scenes.find(s=>s.id===p.curId)?p.curId:p.scenes[0].id; delete project.curId; delete project.savedAt; Sound.setNoise(project.noise); project.pads=project.pads||[]; for(const s of project.scenes) if(!s.pads) s.pads=[...project.pads]; /* older projects showed every button on every scene */ for(const s of project.scenes) for(const i of s.items) if(i.alive){ i.anim='sway'; delete i.alive; } selId=null; const pics=Object.values(project.assets).filter(a=>a.kind!=='audio'),failed=[]; let n=0; for(const a of pics){ try{ await loadImg(a); }catch(_){ failed.push(a); } if(onPic) onPic(++n/pics.length); } return failed; }
 
 /* ---------- video export ---------- */
 async function mixAll(scenes,total){ const sr=48000,off=new OfflineAudioContext(2,Math.max(1,Math.ceil(total*sr)),sr); let at=0; for(const s of scenes){ const buf=await preload(s),cl=clipOf(s); Sound.schedule(off,Sound.master(off),s,at,buf,project.mix,{dur:cl.len,withTake:true,from:cl.a}); at+=cl.len; } return off.startRendering(); }

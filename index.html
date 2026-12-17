@@ -10,18 +10,18 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 <title>Cutout Animator</title>
-<link rel="stylesheet" href="style.css?v=1.33">
+<link rel="stylesheet" href="style.css?v=1.34">
 <script>/* Version check: iPads can hold on to old copies of the app, even after a refresh. If the site has a newer version
    than this page, load the page again with the new number so every file comes fresh. Once per version, so it can't loop. */
 try{ if(sessionStorage.getItem('ca-updating')==='1') document.documentElement.classList.add('updating'); }catch(_){} // straight back into the Updating cover after the reload
-window.APP_VERSION='1.33';
+window.APP_VERSION='1.34';
 fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{ if(j.v&&j.v!==window.APP_VERSION){ const k='ca-reload-'+j.v; try{ if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,'1'); sessionStorage.setItem('ca-updating','1'); }catch(_){ return; } document.documentElement.classList.add('updating'); const u=new URL(location.href); u.searchParams.set('v',j.v); location.replace(u); } }).catch(()=>{});
 </script>
 </head>
 <body>
 <header id="top">
   <h1><span aria-hidden="true">✂︎</span> Cutout Animator</h1>
-  <span id="ver" title="Version">v1.33</span>
+  <span id="ver" title="Version">v1.34</span>
   <input id="projName" aria-label="Project name" value="My animation" maxlength="60">
   <div class="spacer"></div>
   <button id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
@@ -383,17 +383,17 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
 <div id="offBar" hidden><span id="offMsg">Saving for offline use…</span><div class="updTrack"><div id="offFill"></div></div></div>
 <div id="updBar" hidden><span>✨ A new version of Cutout Animator is ready.</span><button id="updBtn" class="primary">Update</button></div>
 <div id="toast" role="status" hidden></div>
-<script src="vendor/jszip.js?v=1.33"></script>
-<script src="vendor/mp4-muxer.js?v=1.33"></script>
-<script src="vendor/pdf/pdf.min.js?v=1.33"></script>
-<script src="picture.js?v=1.33"></script>
-<script src="audio.js?v=1.33"></script>
-<script src="cut.js?v=1.33"></script>
-<script src="library/story-art.js?v=1.33"></script>
-<script src="library.js?v=1.33"></script>
-<script src="template.js?v=1.33"></script>
-<script src="weather.js?v=1.33"></script>
-<script src="stagefx.js?v=1.33"></script>
-<script src="app.js?v=1.33"></script>
+<script src="vendor/jszip.js?v=1.34"></script>
+<script src="vendor/mp4-muxer.js?v=1.34"></script>
+<script src="vendor/pdf/pdf.min.js?v=1.34"></script>
+<script src="picture.js?v=1.34"></script>
+<script src="audio.js?v=1.34"></script>
+<script src="cut.js?v=1.34"></script>
+<script src="library/story-art.js?v=1.34"></script>
+<script src="library.js?v=1.34"></script>
+<script src="template.js?v=1.34"></script>
+<script src="weather.js?v=1.34"></script>
+<script src="stagefx.js?v=1.34"></script>
+<script src="app.js?v=1.34"></script>
 </body>
 </html>
