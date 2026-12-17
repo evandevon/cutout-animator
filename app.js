@@ -799,7 +799,7 @@ function trimWire(){
   const key=(which)=>e=>{ if(!playing||!['ArrowLeft','ArrowRight'].includes(e.key)) return; e.preventDefault(); e.stopPropagation(); const d=e.key==='ArrowLeft'?-.1:.1,cl=clipOf(playing.scene); checkpoint();
     if(which==='in'){ setCut(Math.min(cl.a+d,cl.b-.5),cl.b); playFrom(clipOf(playing.scene).a); } else { setCut(cl.a,Math.max(cl.b+d,cl.a+.5)); pausePlay(); playing.t=clipOf(playing.scene).b; trimPaint(); } };
   $('trimIn').addEventListener('keydown',key('in')); $('trimOut').addEventListener('keydown',key('out'));
-  $('trimPlay').onclick=()=>{ if(!playing) return; if(playing.paused){ const cl=clipOf(playing.scene); playFrom(playing.t>=playing.scene.take.dur-.05?cl.a:playing.t); } else pausePlay(); };
+  $('trimPlay').onclick=()=>{ if(!playing) return; if(playing.paused){ const cl=clipOf(playing.scene); playFrom(playing.t>=cl.b-.05||playing.t<cl.a?cl.a:playing.t); } else pausePlay(); };
 }
 
 function tick(now){
@@ -807,7 +807,7 @@ function tick(now){
   rafId=requestAnimationFrame(tick); perfFrame((now-lastTick)/1000||.016); const dt=Math.min(.1,(now-lastTick)/1000||.016); lastTick=now;
   if(mode==='rec'&&rec){ const t=recTime(); if(t>=0){ sample(t,dt); $('timer').textContent=fmt(t); } }
   paintMeter(); teachTick(now);
-  if(mode==='play'&&playing&&playing.preview){ if(!playing.paused&&!trimDrag) playing.t=Math.max(0,Sound.audioCtx().currentTime-playing.t0); $('timer').textContent=fmt(playing.scene.take?clamp(playing.t-playing.start,0,Math.max(0,playing.end-playing.start)):playing.t); if(!playing.paused) trimPaint(); }
+  if(mode==='play'&&playing&&playing.preview){ if(!playing.paused&&!trimDrag) playing.t=Math.max(0,Sound.audioCtx().currentTime-playing.t0); if(!playing.paused&&!trimDrag&&playing.scene.take){ const b=clipOf(playing.scene).b; if(playing.t>=b){ pausePlay(); playing.t=b; } } /* stop at the end trimmer, wherever it has been moved to */ $('timer').textContent=fmt(playing.scene.take?clamp(playing.t-playing.start,0,Math.max(0,playing.end-playing.start)):playing.t); if(!playing.paused) trimPaint(); }
   else if(mode==='play'&&playing){ playing.t=Sound.audioCtx().currentTime-playing.t0; $('timer').textContent=fmt(playing.t-playing.start); if(playing.t>=playing.end&&!playing.ended){ playing.ended=true; stopAudio=null; playNext(); } if(playing&&playing.ended) playing.t=playing.end; }
   render();
 }
