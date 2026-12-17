@@ -341,4 +341,5 @@ html.updating #updOverlay{display:grid}
 #countdown .shh{font-size:max(1.2rem,min(5vh,2.2rem));font-weight:800;margin-top:.3em;background:#0007;padding:.2em .7em;border-radius:2em}
 .stageGear{position:absolute;right:.5rem;bottom:.5rem;z-index:4;width:2.4rem;height:2.4rem;min-height:0;min-width:0;padding:0;border-radius:50%;font-size:1.15rem;background:#ffffff22;border:1px solid #ffffff33;box-shadow:none;opacity:.6;color:#fff}
 .stageGear:hover,.stageGear:focus-visible{opacity:1;background:#ffffff44}
-body.live .stageGear{display:none}
+body[data-mode=rec] .stageGear,body[data-mode=count] .stageGear{display:none} /* shown while setting up and in Preview */
+body[data-mode=play] .stageGear{z-index:8}

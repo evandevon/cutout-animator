@@ -803,6 +803,7 @@ function trimWire(){
 }
 
 function tick(now){
+  if(document.body.dataset.mode!==mode) document.body.dataset.mode=mode; // lets the page style itself for setup, recording, preview…
   rafId=requestAnimationFrame(tick); perfFrame((now-lastTick)/1000||.016); const dt=Math.min(.1,(now-lastTick)/1000||.016); lastTick=now;
   if(mode==='rec'&&rec){ const t=recTime(); if(t>=0){ sample(t,dt); $('timer').textContent=fmt(t); } }
   paintMeter(); teachTick(now);
@@ -1306,7 +1307,7 @@ function wire(){
   window.addEventListener('wheel',e=>{ if(e.ctrlKey) e.preventDefault(); },{passive:false}); // trackpad pinch on laptops
   const pref=(k,v)=>{ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(_){ return null; } };
   /* background noise removal: a setting on this iPad; the noise sample belongs to the project (it's the room it was recorded in) */
-  Sound.setDenoise(pref('ca-denoise')!=='0'); // on unless switched off: every recording now brings its own noise sample $('denoiseToggle').checked=Sound.denoise; $('denoiseToggle').onchange=e=>{ pref('ca-denoise',e.target.checked?'1':'0'); Sound.setDenoise(e.target.checked); };
+  Sound.setDenoise(pref('ca-denoise')!=='0'); /* on unless switched off: every recording now brings its own noise sample */ $('denoiseToggle').checked=Sound.denoise; $('denoiseToggle').onchange=e=>{ pref('ca-denoise',e.target.checked?'1':'0'); Sound.setDenoise(e.target.checked); };
   $('noiseRec').onclick=recordNoise; $('noiseClear').onclick=()=>{ delete project.noise; Sound.setNoise(null); noiseInfo(); dirty(); };
   Sound.setGate(pref('ca-gate')!=='0'); $('gateToggle').checked=Sound.gate; $('gateToggle').onchange=e=>{ pref('ca-gate',e.target.checked?'1':'0'); Sound.setGate(e.target.checked); };
   Sound.setAec(pref('ca-aec')==='1'); $('aecToggle').checked=Sound.aec;
