@@ -125,7 +125,19 @@ const Sound = (() => {
       const s=c.createBufferSource(),g=c.createGain(); s.buffer=b; s.loop=true; s.connect(g).connect(c.destination); s.start(); keep=s;
       const check=()=>{ if(performance.now()<keepUntil){ keepT=setTimeout(check,1000); return; } try{ keep.stop(); }catch(_){} keep=null; }; clearTimeout(keepT); keepT=setTimeout(check,1000); }
     return was; }
-  function audioCtx(){ if(!ctx){ ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'}); if(S.sink&&ctx.setSinkId) ctx.setSinkId(S.sink).catch(()=>{}); } if(ctx.state!=='running') ctx.resume().catch(()=>{}); return ctx; }
+  /* Speakers and microphone share one audio connection on iPads and iPhones. When the microphone fails (another app has
+     it, it was unplugged, or it never really started), that shared connection can stall, and then nothing plays either.
+     So: each time a sound is about to play, check the audio clock is still moving; if it has frozen, let go of the
+     microphone and start a fresh audio connection, so the speakers work again. (A microphone that stops sending sound is
+     also let go of by itself: see micWatch.) */
+  let clk=null; S.onReset=null;
+  function audioCtx(){
+    if(ctx&&ctx.state==='running'&&clk){ const now=performance.now(); if(now-clk.at>400&&ctx.currentTime===clk.t){ resetAudio('stalled'); } }
+    if(!ctx){ ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'}); if(S.sink&&ctx.setSinkId) ctx.setSinkId(S.sink).catch(()=>{}); }
+    if(ctx.state!=='running') ctx.resume().catch(()=>{});
+    if(!clk||ctx.currentTime!==clk.t||ctx.state!=='running') clk={t:ctx.currentTime,at:performance.now()}; /* only a clock that moves counts as moving */
+    return ctx; }
+  function resetAudio(why){ console.warn('audio restarted:',why); const old=ctx; micStop(); try{ keep&&keep.stop(); }catch(_){} keep=null; ctx=null; clk=null; try{ old&&old.close(); }catch(_){} if(S.onReset) S.onReset(why); }
 
   const cache=new Map();
   /* ref: 'syn:rain' | 'mus:happy' | 'asset:<id>' */
@@ -192,7 +204,7 @@ const Sound = (() => {
   const mic={stream:null,node:null,src:null,sink:null,chunks:null,level:0,waiters:[]};
   /* Each block of samples carries the audio clock time it was captured at, so a take can be lined up exactly with the moment recording began. */
   const WORKLET=`class Cap extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage({t:currentTime,d:c.slice(0)});return true}}registerProcessor('cap',Cap)`;
-  function onSamples(m){ const s=m.d; let p=0,live=false; for(let i=0;i<s.length;i+=8){ const a=Math.abs(s[i]); if(a>p) p=a; if(a) live=true; } mic.level=Math.max(p,mic.level*.85); if(live&&mic.waiters.length){ const w=mic.waiters; mic.waiters=[]; w.forEach(f=>f()); } if(mic.chunks) mic.chunks.push(m); }
+  function onSamples(m){ mic.lastAt=performance.now(); const s=m.d; let p=0,live=false; for(let i=0;i<s.length;i+=8){ const a=Math.abs(s[i]); if(a>p) p=a; if(a) live=true; } mic.level=Math.max(p,mic.level*.85); if(live&&mic.waiters.length){ const w=mic.waiters; mic.waiters=[]; w.forEach(f=>f()); } if(mic.chunks) mic.chunks.push(m); }
   // Resolves once the microphone is really sending sound (a freshly opened microphone can take a moment to wake up).
   function micReady(ms=1500){ return new Promise(r=>{ const t=setTimeout(()=>{ mic.waiters=mic.waiters.filter(f=>f!==go); r(false); },ms), go=()=>{ clearTimeout(t); r(true); }; mic.waiters.push(go); }); }
   let micBusy=null;
@@ -213,6 +225,8 @@ const Sound = (() => {
       mic.node.onaudioprocess=e=>onSamples({t:c.currentTime-e.inputBuffer.duration,d:e.inputBuffer.getChannelData(0).slice(0)});
     }
     mic.src.connect(mic.node); mic.node.connect(mic.sink);
+    mic.openedAt=mic.lastAt=performance.now(); micWatch();
+    const tr=mic.stream.getAudioTracks()[0]; if(tr) tr.addEventListener('ended',()=>{ if(mic.stream&&mic.stream.getAudioTracks()[0]===tr) micLost('ended'); });
     return true;
   }
   function micCollect(){ mic.chunks=[]; }
@@ -310,7 +324,13 @@ const Sound = (() => {
     for(let i=0;i<fade;i++){ cut[i]*=i/fade; cut[cut.length-1-i]*=i/fade; }
     return wav([cut],cut.length,sr);
   }
-  function micStop(){
+  /* A microphone that has stopped sending sound for 3 seconds (or whose track has ended) is let go of, so it can't hold
+     the speakers up; the app is told, so it can say so and offer to turn it on again. */
+  let watchT=null;
+  function micWatch(){ clearTimeout(watchT); watchT=setTimeout(()=>{ if(!mic.stream) return; const tr=mic.stream.getAudioTracks()[0],quiet=performance.now()-(mic.lastAt||0);
+      if(!tr||tr.readyState!=='live') return micLost('ended'); if(quiet>3000&&ctx&&ctx.state==='running') return micLost('silent'); micWatch(); },1000); }
+  function micLost(why){ const ch=mic.chunks; micStop(); if(ch) mic.chunks=ch; /* a take being recorded keeps what was heard */ if(S.onMicLost) S.onMicLost(why); }
+  function micStop(){ clearTimeout(watchT);
     if(mic.stream) mic.stream.getTracks().forEach(t=>t.stop());
     try{ mic.src&&mic.src.disconnect(); mic.node&&mic.node.disconnect(); mic.sink&&mic.sink.disconnect(); }catch(_){}
     Object.assign(mic,{stream:null,node:null,src:null,sink:null,chunks:null,level:0});
@@ -326,5 +346,5 @@ const Sound = (() => {
   function setGate(v){ S.gate=!!v; }
   function setSink(id){ S.sink=id||''; if(ctx&&ctx.setSinkId) ctx.setSinkId(S.sink).catch(()=>{}); }
   function testTone(){ const c=audioCtx(),t=c.currentTime+.05; [523.25,659.25,783.99].forEach((f,i)=>{ const o=c.createOscillator(),g=c.createGain(); o.type='triangle'; o.frequency.value=f; g.gain.setValueAtTime(0,t+i*.18); g.gain.linearRampToValueAtTime(.35,t+i*.18+.02); g.gain.exponentialRampToValueAtTime(.001,t+i*.18+.5); o.connect(g); g.connect(master(c)); o.start(t+i*.18); o.stop(t+i*.18+.55); }); }
-  return {get aec(){ return S.aec; },get gate(){ return S.gate; },get denoise(){ return S.denoise; },micNoise,setNoise,setDenoise,micRaw,noiseProfile:a=>noiseProfile(a,audioCtx().sampleRate),wake,setAec,setGate,micDiscard,micPeek,setSink,testTone,canPickOutput:typeof AudioContext!=='undefined'&&'setSinkId' in AudioContext.prototype,wav,master,AMBIENCE,MUSIC,audioCtx,buffer,schedule,refsFor,mic,micStart,micReady,micCollect,micCollecting,micTake,micTakeTrimmed,micStop};
+  return {set onReset(f){ S.onReset=f; },set onMicLost(f){ S.onMicLost=f; },resetAudio,get aec(){ return S.aec; },get gate(){ return S.gate; },get denoise(){ return S.denoise; },micNoise,setNoise,setDenoise,micRaw,noiseProfile:a=>noiseProfile(a,audioCtx().sampleRate),wake,setAec,setGate,micDiscard,micPeek,setSink,testTone,canPickOutput:typeof AudioContext!=='undefined'&&'setSinkId' in AudioContext.prototype,wav,master,AMBIENCE,MUSIC,audioCtx,buffer,schedule,refsFor,mic,micStart,micReady,micCollect,micCollecting,micTake,micTakeTrimmed,micStop};
 })();

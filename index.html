@@ -10,11 +10,11 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 <title>Cutout Animator</title>
-<link rel="stylesheet" href="style.css?v=1.40">
+<link rel="stylesheet" href="style.css?v=1.41">
 <script>/* Version check: iPads can hold on to old copies of the app, even after a refresh. If the site has a newer version
    than this page, load the page again with the new number so every file comes fresh. Once per version, so it can't loop. */
 try{ if(sessionStorage.getItem('ca-updating')==='1') document.documentElement.classList.add('updating'); }catch(_){} // straight back into the Updating cover after the reload
-window.APP_VERSION='1.40';
+window.APP_VERSION='1.41';
 fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{ if(j.v&&j.v!==window.APP_VERSION){ const k='ca-reload-'+j.v; try{ if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,'1'); sessionStorage.setItem('ca-updating','1'); }catch(_){ return; } document.documentElement.classList.add('updating'); const u=new URL(location.href); u.searchParams.set('v',j.v); location.replace(u); } }).catch(()=>{});
 </script>
 </head>
@@ -27,7 +27,7 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
 </div>
 <header id="top">
   <h1><span aria-hidden="true">✂︎</span> Cutout Animator</h1>
-  <span id="ver" title="Version">v1.40</span>
+  <span id="ver" title="Version">v1.41</span>
   <input id="projName" aria-label="Project name" value="My animation" maxlength="60">
   <div class="spacer"></div>
   <button id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
@@ -70,7 +70,7 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
       <button id="addBackLib" class="wide">🖼️ Choose from the library</button>
       <div id="backList" class="grid wideThumbs"></div>
       <label class="row">Plain colour <input type="color" id="backColor" value="#bfe3f5"></label>
-      <p class="hint">Use the sliders beside the stage: ☀️ on the left for day and night, 🌊 on the right for the sea.</p>
+      <p class="hint">Hold a backdrop to crop, zoom or move it. Use the sliders beside the stage: ☀️ on the left for day and night, 🌊 on the right for the sea.</p>
     </section>
     <section class="tab" id="tab-sound" hidden>
       <h3>This scene</h3>
@@ -94,6 +94,8 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
 
   <section id="center">
     <div id="stageWrap">
+      <div id="recBadge" aria-hidden="true"><span class="recDot">●</span> REC <span id="recBadgeT">0:00</span></div>
+      <div id="recHint" aria-hidden="true">Move your cutouts and talk. Tap the weather on the right.</div>
       <canvas id="stage" tabindex="0" role="application" aria-label="Stage. Use Tab to choose a cutout, arrow keys to move it, square brackets to resize, comma and full stop to turn, F to flip."></canvas>
       <div id="teachHint" hidden>Drag it the way it should move. Bring it back to the start, then let go.</div>
       <div id="countdown" hidden aria-live="assertive"></div>
@@ -106,6 +108,7 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
         <div id="trimMain">
           <div id="trimTrack" title="Tap to jump to a moment. Drag the yellow ends to cut the start or end off the video.">
             <div id="trimKeep"></div>
+            <canvas id="trimWave" aria-hidden="true" hidden></canvas>
             <div id="trimHead"></div>
             <button class="trimGrip" id="trimIn" aria-label="Video starts here. Use the arrow keys to move it."><span>◀</span></button>
             <button class="trimGrip" id="trimOut" aria-label="Video ends here. Use the arrow keys to move it."><span>▶</span></button>
@@ -154,6 +157,7 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
       <button id="nextSceneBtn">Next scene ▶</button>
       <button id="playAllBtn" hidden title="Watch every recorded scene in order, as the video will be">▶▶ Play all</button>
       <span id="timer" role="timer">0:00</span>
+      <span id="pvHint" class="hint">Drag the yellow ends to trim the scene.</span>
       <span class="meter" id="micLevelWrap" role="img" aria-label="Microphone volume"><span class="micBar"></span></span>
     </div>
   </section>
@@ -162,6 +166,7 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
 <footer id="scenes">
   <div class="drawerHead"><b>Scenes</b><button class="drawerX" aria-label="Close panel">✕</button></div>
   <div id="sceneList" aria-label="Scenes"></div>
+  <p class="hint sceneHint">Hold a scene to copy, delete or move it.</p>
 </footer>
 
 <!-- Capture and cut-out -->
@@ -335,7 +340,8 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
   <div class="dlgHead stickyHead"><h2>📁 My projects</h2><div class="spacer"></div><button id="projClose" class="xBtn" aria-label="Close" title="Close">✕</button></div>
   <div class="projTop"><button id="newBtn" class="primary">＋ New project</button><button id="openBtn">📂 Open a backup file (.cutz)</button></div>
   <input type="file" id="openInput" hidden> <!-- inside the dialog: while it is open, the rest of the page can't be used -->
-  <p class="hint">Projects are kept in this browser on this device, and save as you work. Tap one to open it, or ⋯ to rename, copy, back up or delete it. Back up projects you care about: a backup file is safe if the browser is cleared, and can be opened on another device.</p>
+  <p class="hint phoneOnly">Saved on this phone. Tap one to carry on, or ⋯ for more.</p>
+  <p class="hint notPhone">Projects are kept in this browser on this device, and save as you work. Tap one to open it, or ⋯ to rename, copy, back up or delete it. Back up projects you care about: a backup file is safe if the browser is cleared, and can be opened on another device.</p>
   <div id="projList"></div>
 </dialog>
 
@@ -418,18 +424,18 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
 <div id="offBar" hidden><span id="offMsg">Saving for offline use…</span><div class="updTrack"><div id="offFill"></div></div></div>
 <div id="updBar" hidden><span>✨ A new version of Cutout Animator is ready.</span><button id="updBtn" class="primary">Update</button></div>
 <div id="toast" role="status" hidden></div>
-<script src="vendor/jszip.js?v=1.40"></script>
-<script src="vendor/mp4-muxer.js?v=1.40"></script>
-<script src="vendor/pdf/pdf.min.js?v=1.40"></script>
-<script src="picture.js?v=1.40"></script>
-<script src="audio.js?v=1.40"></script>
-<script src="cut.js?v=1.40"></script>
-<script src="library/story-art.js?v=1.40"></script>
-<script src="library.js?v=1.40"></script>
-<script src="template.js?v=1.40"></script>
-<script src="weather.js?v=1.40"></script>
-<script src="stagefx.js?v=1.40"></script>
-<script src="inbox.js?v=1.40"></script>
-<script src="app.js?v=1.40"></script>
+<script src="vendor/jszip.js?v=1.41"></script>
+<script src="vendor/mp4-muxer.js?v=1.41"></script>
+<script src="vendor/pdf/pdf.min.js?v=1.41"></script>
+<script src="picture.js?v=1.41"></script>
+<script src="audio.js?v=1.41"></script>
+<script src="cut.js?v=1.41"></script>
+<script src="library/story-art.js?v=1.41"></script>
+<script src="library.js?v=1.41"></script>
+<script src="template.js?v=1.41"></script>
+<script src="weather.js?v=1.41"></script>
+<script src="stagefx.js?v=1.41"></script>
+<script src="inbox.js?v=1.41"></script>
+<script src="app.js?v=1.41"></script>
 </body>
 </html>

@@ -45,21 +45,33 @@ function drawer(k){ const b=document.body; if(!k||b.dataset.drawer===k){ delete 
   $('scrim').hidden=!b.dataset.drawer; document.querySelectorAll('#rail [data-open]').forEach(x=>{ const on=x.dataset.open===b.dataset.drawer; x.classList.toggle('on',on); x.setAttribute('aria-pressed',on); }); if(b.dataset.drawer!=='sound') stopLibPreview(); }
 let saveT,thumbT;
 function dirty(){ clearTimeout(saveT); saveT=setTimeout(autosave,1200); clearTimeout(thumbT); thumbT=setTimeout(renderScenes,250); }
-const DB=()=>new Promise((res,rej)=>{ const r=indexedDB.open('cutout-animator',1); r.onupgradeneeded=()=>r.result.createObjectStore('kv'); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); });
+/* One connection to storage, kept open (opening one for every read made the project list and opening slow on iPads).
+   If the browser closes it (it can, when the app has been in the background), the next call opens a fresh one. */
+let dbP=null;
+const DB=()=>dbP||(dbP=new Promise((res,rej)=>{ const r=indexedDB.open('cutout-animator',1); r.onupgradeneeded=()=>r.result.createObjectStore('kv');
+  r.onsuccess=()=>{ const d=r.result; d.onclose=()=>{ dbP=null; }; d.onversionchange=()=>{ d.close(); dbP=null; }; res(d); }; r.onerror=()=>{ dbP=null; rej(r.error); }; r.onblocked=()=>{}; }));
 /* ---------- My projects: every project lives in this browser's storage ----------
    'p:<pid>' holds a whole project (pictures and sounds included), 'm:<pid>' a small summary for the list (name, when,
    a little picture), and 'last' which one was open. Backups (.cutz files) are still the way to keep work safe or move it
    to another device. An empty new project isn't stored until something is added to it. */
-const kv=async(fn,mode='readonly')=>{ const d=await DB(); try{ return await new Promise((res,rej)=>{ const t=d.transaction('kv',mode),st=t.objectStore('kv'); let out; const r=fn(st); if(r) r.onsuccess=()=>{ out=r.result; }; t.oncomplete=()=>res(out); t.onerror=()=>rej(t.error); t.onabort=()=>rej(t.error); }); } finally{ d.close(); } };
+const kv=async(fn,mode='readonly')=>{ for(let tries=0;;tries++){ let d; try{ d=await DB(); }catch(e){ if(tries<2){ await new Promise(r=>setTimeout(r,200)); continue; } throw e; }
+    let t; try{ t=d.transaction('kv',mode); }catch(e){ dbP=null; if(tries<2) continue; throw e; } // the connection had closed: open a new one
+    return await new Promise((res,rej)=>{ const st=t.objectStore('kv'); let out; const r=fn(st); if(r) r.onsuccess=()=>{ out=r.result; }; t.oncomplete=()=>res(out); t.onerror=()=>rej(t.error); t.onabort=()=>rej(t.error); }); } };
 const newPid=()=>'P'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const hasStuff=p=>!!(p.cast?.length||p.pads?.length||p.backdrops?.length||p.scenes?.some(s=>s.take||s.items?.length||s.backdrop?.type==='asset'));
-async function listProjects(){ try{ const keys=await kv(st=>st.getAllKeys()),ms=[]; for(const k of keys||[]) if(String(k).startsWith('m:')){ const m=await kv(st=>st.get(k)); if(m) ms.push(m); } return ms.sort((a,b)=>(b.savedAt||0)-(a.savedAt||0)); }catch(e){ console.warn(e); return []; } }
+/* The list of projects: every summary read in one go. */
+async function listProjects(){ try{ const ms=(await kv(st=>st.getAll(IDBKeyRange.bound('m:','m:\uffff'))))||[]; return ms.filter(m=>m&&m.pid).sort((a,b)=>(b.savedAt||0)-(a.savedAt||0)); }catch(e){ console.warn(e); return []; } }
 async function loadStored(pid){ try{ return await kv(st=>st.get('p:'+pid)); }catch(_){ return null; } }
 function projThumb(p){ try{ const s=p.scenes.find(x=>x.items?.length||x.backdrop?.type==='asset')||p.scenes[0],c=document.createElement('canvas'); c.width=240; c.height=135; drawThumb(c,s); return c.toDataURL('image/jpeg',.7); }catch(_){ return ''; } }
 let stored=new Set(); // project ids known to be in storage
-async function autosave(){ if(mode!=='setup') return dirty(); if(!project.pid) project.pid=newPid(); const pid=project.pid; if(!stored.has(pid)&&!hasStuff(project)&&unnamed(project.name)) return;
-  try{ const now=Date.now(),meta={pid,name:project.name,savedAt:now,scenes:project.scenes.length,thumb:projThumb(project)};
-    await kv(st=>{ st.put({...project,assets:cleanAssets(project.assets),savedAt:now,curId},'p:'+pid); st.put(meta,'m:'+pid); st.put(pid,'last'); },'readwrite'); stored.add(pid); }
+/* Saves the project that is open at the moment it is called. The record is built straight away, before storage is
+   opened, so a save that is still finishing can never write the next project (after switching) under this one's name;
+   and saves run one after another, so an older one can't land on top of a newer one. */
+let saveChain=Promise.resolve();
+function autosave(){ clearTimeout(saveT); const job=saveChain.then(saveNow,saveNow); saveChain=job.catch(()=>{}); return job; }
+async function saveNow(){ if(mode!=='setup') return dirty(); if(!project.pid) project.pid=newPid(); const pid=project.pid; if(!stored.has(pid)&&!hasStuff(project)&&unnamed(project.name)) return;
+  try{ const now=Date.now(),meta={pid,name:project.name,savedAt:now,scenes:project.scenes.length,thumb:projThumb(project)},rec={...project,assets:cleanAssets(project.assets),scenes:project.scenes,savedAt:now,curId};
+    await kv(st=>{ st.put(rec,'p:'+pid); st.put(meta,'m:'+pid); st.put(pid,'last'); },'readwrite'); stored.add(pid); }
   catch(e){ console.warn('autosave',e); if(e&&/quota/i.test(e.name+e.message)) toast('This iPad is running out of space for projects. Back up and delete some old ones in 📁 My projects.',8000); } }
 /* Switch projects: the one open now is saved first, then the other is read in (pictures and sounds checked as on Carry on). */
 /* If some pictures or sounds can't be read (iPads sometimes can't, just after waking or opening the app), say so plainly
@@ -72,7 +84,8 @@ async function loadTrouble(name,n,total,tried){ hideUpdating(); const what=plura
     ? ask('⚠️ Some of “'+name+'” still won\'t load',what+" still couldn't be read. You can try once more, or use the project anyway and fix it: the missing cutouts, backdrops or sounds will be blank or silent, so add them again or swap in new ones.",[['✏️ Use anyway','carry'],['🔄 Reload the app','reload'],['🔁 Try again','again','primary']])
     : ask('⚠️ Some of “'+name+'” didn\'t load',what+" couldn't be read from this device's storage. This usually happens just after the iPad wakes up, and trying again normally fixes it. Nothing has been lost yet.",[['🔄 Reload the app','reload'],['🔁 Try again','again','primary']]); }
 function reloadInto(pid){ try{ sessionStorage.setItem('ca-resume',pid); sessionStorage.setItem('ca-retried',pid); }catch(_){} location.reload(); }
-async function openStored(pid){ if(mode!=='setup') return false; if(project.pid===pid) return true;
+async function openStored(pid){ if(mode!=='setup'||opening) return false; if(project.pid===pid) return true; opening=true; try{ return await openStored1(pid); } finally{ opening=false; } }
+async function openStored1(pid){
   try{ await autosave(); }catch(_){}
   let retried=false; try{ retried=sessionStorage.getItem('ca-retried')===pid; sessionStorage.removeItem('ca-retried'); }catch(_){} // came back from Reload the app
   for(let tries=0;;tries++){ busy('Opening your project…',tries?'Trying again…':'',0); let p,missing,failed;
@@ -374,7 +387,7 @@ const perf={q:1,ft:[],t:0};
 function perfFrame(dt){ if(document.hidden||dt>.25) return; const f=perf.ft; f.push(dt); if(f.length<45) return; const avg=f.reduce((a,b)=>a+b,0)/f.length; f.length=0;
   const base=Math.min(2.5,devicePixelRatio||1),min=Math.min(1,.75/base*1.0001);
   if(avg>.03&&perf.q>min){ perf.q=Math.max(min,perf.q*.8); resize(); } else if(avg<.0175&&perf.q<1&&++perf.t>3){ perf.t=0; perf.q=Math.min(1,perf.q*1.12); resize(); } }
-function resize(){ const wr=$('stageWrap'),cs=getComputedStyle(wr),b={width:wr.clientWidth,height:wr.clientHeight-parseFloat(cs.paddingTop)}; if(!b.width||b.height<=0) return; dpr=Math.min(2.5,devicePixelRatio||1)*perf.q; const k=Math.min(b.width/VW,b.height/VH),cw=Math.floor(VW*k),ch=Math.floor(VH*k);
+function resize(){ if(playing&&playing.preview&&playing.scene.take&&!$("trimBar").hidden) { const sc=playing.scene; requestAnimationFrame(()=>trimWave(sc)); } const wr=$('stageWrap'),cs=getComputedStyle(wr),b={width:wr.clientWidth,height:wr.clientHeight-parseFloat(cs.paddingTop)}; if(!b.width||b.height<=0) return; dpr=Math.min(2.5,devicePixelRatio||1)*perf.q; const k=Math.min(b.width/VW,b.height/VH),cw=Math.floor(VW*k),ch=Math.floor(VH*k);
   cv.style.width=cw+'px'; cv.style.height=ch+'px'; cv.width=Math.floor(cw*dpr); cv.height=Math.floor(ch*dpr); vs=cv.width/VW; if($('todSlider').paint) paintSliders(); }
 new ResizeObserver(resize).observe($('stageWrap'));
 function poseNow(it){ if(mode==='rec') return live.get(it.id)||it; if(mode==='play'&&playing) return playing.preview?previewPose(it,playing.scene.take,playing.t):poseAt(it,playing.scene.take,playing.t); return it; } // taught moves only play when playing or recording; setup shows their path instead (drawPaths)
@@ -779,7 +792,23 @@ function recBarTo(pv){ const rb=$('recBar'); if(!recHome) recHome={parent:rb.par
   rb.classList.toggle('inTrim',pv); }
 function trimShow(){ const P=playing; volCk=false; const pv=!!(P&&P.preview),n=pv?mixRow(P.scene):0,take=!!(pv&&P.scene.take),on=pv;
   recBarTo(pv); if(!pv) $('mixCol').hidden=true;
-  $('trimBar').hidden=!on; $('trimPlay').hidden=$('trimMain').hidden=!take; if(take) trimPaint(); placeMix(); }
+  $('trimBar').hidden=!on; $('trimPlay').hidden=$('trimMain').hidden=!take; if(take){ trimPaint(); trimWave(P.scene); } placeMix(); }
+/* A faint picture of the scene's sound (voices and sound-effect buttons) along the trimmer, so the ends can be put
+   just before the first word or just after the last one by eye as well as by ear. Worked out once per recording. */
+const waveCache=new Map();
+async function waveOf(scene){ const T=scene.take,d=T.dur||1,key=scene.id+'|'+d+'|'+(T.voices||[]).map(v=>v.assetId+'@'+v.t).join()+'|'+(T.fx||[]).length;
+  if(waveCache.has(key)) return waveCache.get(key);
+  const N=480,env=new Float32Array(N),add=(b,t0,w)=>{ if(!b) return; const ch=b.getChannelData(0),sr=b.sampleRate,step=Math.max(1,sr/2000|0);
+    for(let i=0;i<ch.length;i+=step){ const k=Math.floor((t0+i/sr)/d*N); if(k<0) continue; if(k>=N) break; const v=Math.abs(ch[i])*w; if(v>env[k]) env[k]=v; } };
+  for(const v of T.voices||[]){ try{ add(await Sound.buffer('asset:'+v.assetId,project.assets),v.t||0,1); }catch(_){} }
+  for(const f of T.fx||[]){ try{ add(await Sound.buffer(f.ref,project.assets),f.t||0,.6); }catch(_){} }
+  let pk=0; for(const v of env) if(v>pk) pk=v; if(pk>0) for(let i=0;i<N;i++) env[i]=Math.min(1,Math.sqrt(env[i]/pk)); /* square root: quiet words still show */
+  const out=pk>0?env:null; waveCache.set(key,out); return out; }
+async function trimWave(scene){ const cv=$('trimWave'); let env=null; try{ env=await waveOf(scene); }catch(_){}
+  if(!playing||playing.scene!==scene) return; const tr=$('trimTrack'),w=tr.clientWidth,h=tr.clientHeight,dpr=Math.min(2,devicePixelRatio||1);
+  cv.width=Math.max(1,w*dpr|0); cv.height=Math.max(1,h*dpr|0); const g=cv.getContext('2d'); g.clearRect(0,0,cv.width,cv.height); cv.hidden=!env; if(!env) return;
+  const bars=Math.max(20,Math.floor(w/3)),bw=cv.width/bars,mid=cv.height/2; g.fillStyle='rgba(42,35,32,.42)';
+  for(let i=0;i<bars;i++){ let v=0; const a=Math.floor(i/bars*env.length),b=Math.floor((i+1)/bars*env.length); for(let k=a;k<Math.max(b,a+1);k++) v=Math.max(v,env[k]); const bh=Math.max(dpr,v*(cv.height-4*dpr)); g.fillRect(i*bw+bw*.2,mid-bh/2,bw*.6,bh); } }
 function trimPaint(){ const P=playing; if(!P||!P.scene.take||$('trimBar').hidden) return; const T=P.scene.take,d=T.dur||1,cl=clipOf(P.scene),pc=v=>clamp(v/d,0,1)*100+'%';
   $('trimKeep').style.left=pc(cl.a); $('trimKeep').style.width=(cl.len/d*100)+'%'; $('trimIn').style.left=pc(cl.a); $('trimOut').style.left=pc(cl.b); $('trimHead').style.left=pc(Math.min(P.t,d));
   const cut=cl.a>0||cl.b<T.dur; $('trimInfo').textContent=(cut?'✂ Video: '+fmt(cl.a)+' to '+fmt(cl.b)+' ('+(cl.len<10?cl.len.toFixed(1)+' seconds':fmt(cl.len))+' long)':'Video: the whole '+fmt(T.dur)+'. Drag the yellow ends to cut the start or end off.');
@@ -809,7 +838,7 @@ function trimWire(){
 function tick(now){
   if(document.body.dataset.mode!==mode) document.body.dataset.mode=mode; // lets the page style itself for setup, recording, preview…
   rafId=requestAnimationFrame(tick); perfFrame((now-lastTick)/1000||.016); const dt=Math.min(.1,(now-lastTick)/1000||.016); lastTick=now;
-  if(mode==='rec'&&rec){ const t=recTime(); if(t>=0){ sample(t,dt); $('timer').textContent=fmt(t); } }
+  if(mode==='rec'&&rec){ const t=recTime(); if(t>=0){ sample(t,dt); $('timer').textContent=$('recBadgeT').textContent=fmt(t); } }
   paintMeter(); teachTick(now);
   if(mode==='play'&&playing&&playing.preview){ if(!playing.paused&&!trimDrag) playing.t=Math.max(0,Sound.audioCtx().currentTime-playing.t0); if(!playing.paused&&!trimDrag&&playing.scene.take){ const b=clipOf(playing.scene).b; if(playing.t>=b){ pausePlay(); playing.t=b; } } /* stop at the end trimmer, wherever it has been moved to */ $('timer').textContent=fmt(playing.scene.take?clamp(playing.t-playing.start,0,Math.max(0,playing.end-playing.start)):playing.t); if(!playing.paused) trimPaint(); }
   else if(mode==='play'&&playing){ playing.t=Sound.audioCtx().currentTime-playing.t0; $('timer').textContent=fmt(playing.t-playing.start); if(playing.t>=playing.end&&!playing.ended){ playing.ended=true; stopAudio=null; playNext(); } if(playing&&playing.ended) playing.t=playing.end; }
@@ -959,6 +988,7 @@ async function previewLib(path,btn){ const same=libPv&&libPv.btn===btn; stopLibP
 function drawThumb(c,s){ const g=c.getContext('2d'); g.setTransform(c.width/W,0,0,c.height/H,0,0); drawScene(g,s,it=>it); }
 function renderScenes(){ if(sd) return; /* don't rebuild the strip under a finger that's dragging it */ const box=$('sceneList'),keep=box.scrollLeft; box.innerHTML=''; project.scenes.forEach((s,i)=>{ const on=s.id===(playing?playing.scene.id:curId),b=document.createElement('button'); b.className='scene'+(on?' on':''); b.dataset.id=s.id; b.title='Hold to move it, or hold and let go for Copy and Delete'; b.setAttribute('aria-label','Scene '+(i+1)+(s.take?', recorded':'')+'. Shift and arrow keys move it; the menu key or Shift F10 opens Copy and Delete.');
     const c=document.createElement('canvas'); c.width=186;c.height=105; drawThumb(c,s); b.append(c); const n=document.createElement('span'); n.className='num'; n.textContent=i+1; b.append(n);
+    if(s.take){ const l=document.createElement('span'); l.className='len'; l.textContent=fmt(clipOf(s).len); b.append(l); } /* how long it plays */
     if(s.shadow){ const g=document.createElement('span'); g.className='sp'; g.textContent='🎭'; g.title='Shadow puppets'; b.append(g); b.setAttribute('aria-label',b.getAttribute('aria-label')+' Shadow puppets.'); }
     if(s.stage&&STAGE_NAMES[s.stage]){ const g=document.createElement('span'); g.className='stg'; g.textContent=s.stage==='next'?'Next':STAGE_NAMES[s.stage]; b.append(g); b.setAttribute('aria-label',b.getAttribute('aria-label')+' '+STAGE_NAMES[s.stage]+'.'); }
     if(s.take){ const t=document.createElement('span'); t.className='tick'; const cl=clipOf(s); t.textContent=(cl.len<s.take.dur-.01?'✂ ':'')+fmt(cl.len); b.append(t); }
@@ -1053,7 +1083,7 @@ function saveDownload(blob,name){ const a=document.createElement('a'); a.href=UR
 function usedAssets(){ const u=new Set([...project.cast,...project.backdrops,...(project.storyCast||[]).filter(Boolean).map(x=>x.assetId)]); const ref=r=>{ if(r&&r.startsWith('asset:')) u.add(r.slice(6)); }; project.pads.forEach(ref);
   for(const s of project.scenes){ if(s.backdrop.type==='asset') u.add(s.backdrop.id); ref(s.ambience); ref(s.music); s.items.forEach(i=>u.add(i.assetId)); if(s.script) u.add(s.script); if(s.take){ (s.take.voices||[]).forEach(v=>u.add(v.assetId)); (s.take.fx||[]).forEach(f=>ref(f.ref)); } } for(const id of [...u]){ const a=project.assets[id]; if(a&&a.src) u.add(a.src.id); } return u; }
 async function buildCutz(){ const z=new JSZip(),meta={},used=usedAssets();
-  for(const id of used){ const a=project.assets[id]; if(!a) continue; const file='assets/'+id+'.'+extOf(a.blob); z.file(file,a.blob); meta[id]={id,mine:a.mine,libId:a.libId,kind:a.kind,name:a.name,w:a.w,h:a.h,file,type:a.blob.type,libPath:a.libPath,userSound:a.userSound,src:a.src,opacity:a.opacity}; }
+  for(const id of used){ const a=project.assets[id]; if(!a) continue; const file='assets/'+id+'.'+extOf(a.blob); z.file(file,a.blob); meta[id]={...Object.fromEntries(Object.entries(a).filter(([k])=>k!=='blob'&&!k.startsWith('__'))),id,file,type:a.blob.type}; } /* every detail (name, kind, size, animation…), not a fixed list */
   const {assets,...rest}=project; z.file('project.json',JSON.stringify({app:'cutout-animator',...rest,assets:meta}));
   return z.generateAsync({type:'blob',compression:'STORE'}); }
 async function saveProject(){ if(!await needName('save it')) return; toast('Saving…',60000); const blob=await buildCutz(); const d=new Date(),st=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+'_'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0');
@@ -1068,10 +1098,14 @@ async function saveProject(){ if(!await needName('save it')) return; toast('Savi
 /* Opening a project: each step has its own message, so "not a project" only shows when the file really isn't one.
    iPads often hand over a file from iCloud or Google Drive before it has finished downloading, or say it can't be read
    the first time, so reading is retried. A missing picture or sound inside is skipped rather than refusing the project. */
+/* A backup with no name inside gets one from its file name (Mia_The_Kite_2026-12-01_0930.cutz → Mia The Kite). */
+const nameFromFile=f=>String(f||'').replace(/\.cutz$/i,'').replace(/_\d{4}-\d\d-\d\d_\d{4}$/,'').replace(/[_]+/g,' ').trim().slice(0,60)||'Untitled';
 async function readFileBytes(file){ let err=null;
   for(let t=0;t<4;t++){ try{ const buf=file.arrayBuffer?await file.arrayBuffer():await new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=()=>rej(r.error); r.readAsArrayBuffer(file); }); if(buf.byteLength) return buf; err=new Error('empty'); }catch(e){ err=e; } await new Promise(r=>setTimeout(r,400*(t+1))); }
   throw err; }
-async function openProject(file){ busy('Opening the backup…',file.name,0); let stage='read';
+let opening=false; // one project opens at a time (a double tap used to start two)
+async function openProject(file){ if(opening||mode!=='setup') return; opening=true; try{ await openProject1(file); } finally{ opening=false; } }
+async function openProject1(file){ busy('Opening the backup…',file.name,0); let stage='read';
   try{ const buf=await readFileBytes(file); busyPct(.12); stage='zip';
     const sig=new Uint8Array(buf,0,4); if(!(sig[0]===0x50&&sig[1]===0x4b)) throw new Error('not a zip');
     const z=await JSZip.loadAsync(buf),pj=z.file('project.json'); busyPct(.2); stage='project'; if(!pj) throw new Error('no project.json');
@@ -1079,8 +1113,8 @@ async function openProject(file){ busy('Opening the backup…',file.name,0); let
     stage='assets'; const metas=p.assets||{}; p.assets={}; let lost=0;
     const ids=Object.keys(metas); let done=0;
     for(const id in metas){ busyPct(.2+.3*(done++/Math.max(1,ids.length))); const m=metas[id],f=m&&m.file&&z.file(m.file); if(!f){ lost++; continue; } try{ const b=await f.async('arraybuffer'); p.assets[id]={...m,blob:new Blob([b],{type:m.type||''})}; }catch(e){ console.warn(e); lost++; } }
-    stage='adopt'; p.cast=p.cast||[]; p.backdrops=p.backdrops||[]; await autosave(); p.pid=newPid(); // a backup comes in as its own project in My projects
-    const bad=await adopt(p,f=>busyPct(.5+.48*f)); lost+=bad.length; busyDone(); startPick=false; if($('projDlg').open) $('projDlg').close(); undoStack=[]; redoStack=[]; refreshAll(); renderScenes(); dirty();
+    stage='adopt'; p.cast=p.cast||[]; p.backdrops=p.backdrops||[]; p.name=String(p.name||'').trim()||nameFromFile(file.name); await autosave(); p.pid=newPid(); // a backup comes in as its own project in My projects
+    const bad=await adopt(p,f=>busyPct(.5+.48*f)); lost+=bad.length; busyDone(); startPick=false; if($('projDlg').open) $('projDlg').close(); undoStack=[]; redoStack=[]; undoBtns(); refreshAll(); renderScenes(); await autosave();
     if(lost){ hideUpdating(); await ask('⚠️ Part of this backup is missing',`“${p.name}” opened, but ${plural(lost,'picture or sound','pictures or sounds')} inside the backup file couldn't be read, so they're left out. The file may be damaged, or it didn't finish saving. If you have another copy of the backup, try opening that one.`,[['OK',1,'primary']]); } else toast('Opened '+p.name,2500); }
   catch(e){ hideUpdating(); console.warn('Open project failed at',stage,e);
     const msg=stage==='read'?`Couldn't read "${file.name}". If it's in iCloud Drive or Google Drive, open the Files app and tap it once so it downloads, then try again.`
@@ -1459,6 +1493,10 @@ function wire(){
 /* ---------- start ---------- */
 (async()=>{
   project=newProject(); curId=project.scenes[0].id; wire(); resize(); refreshAll(); rafId=requestAnimationFrame(tick); micInit();
+  /* The microphone stopped sending sound (see audio.js): it has been let go of so the speakers keep working. Say so, and
+     offer to turn it on again (the 🎤 button shows). Mid-recording, the take keeps what was heard so far. */
+  Sound.onMicLost=why=>{ if(mode!=='rec') micOK=false; micUI(why==='ended'?"The microphone was switched off or taken by another app.":"The microphone stopped working."); $('micEnable').hidden=false; toast('🎤 The microphone stopped working, so it has been turned off. The speakers still work. Tap 🎤 Turn on microphone to try again.',6000); };
+  Sound.onReset=()=>{ micUI(); toast('🔊 Sound had stopped, so it has been restarted.',3500); };
   window.CutoutApp={get project(){ return project; },get mode(){ return mode; },get playing(){ return playing&&{id:playing.scene.id,t:playing.t,ended:playing.ended}; },get queue(){ return playQueue.length; },poseAt,mats:(s,f,t,a)=>sceneMats(s,f,t,a),selName:()=>sel()&&nameOf(sel()),select:i=>{ selId=cur().items[i].id; updateItemBar(); },livePose:id=>{ const p=live.get(id); return p&&{x:Math.round(p.x),y:Math.round(p.y)}; }};
   /* On opening: shared iPads have several children's projects, so show the list to pick from (or start a new one). */
   try{ navigator.storage&&navigator.storage.persist&&navigator.storage.persist(); }catch(_){} // ask the browser not to clear projects when space is short
