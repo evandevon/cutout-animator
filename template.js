@@ -163,7 +163,7 @@ const Template=(()=>{
   }
 
   /* ---- dialog ---- */
-  let sheets=[],onAdd=null,hasStoryCast=()=>false,toast=()=>{},stream=null,camT=0,devs=[],devI=0,busy=false,live=null,holdMsg=0;
+  let sheets=[],onAdd=null,ask=null,hasStoryCast=()=>false,toast=()=>{},stream=null,camT=0,devs=[],devI=0,busy=false,live=null,holdMsg=0;
   const tick=()=>new Promise(r=>setTimeout(r));
   async function addFiles(files){
     if(busy) return; busy=true; $('tplAdd').disabled=true; const t0=performance.now(); let done=0;
@@ -229,13 +229,27 @@ const Template=(()=>{
     let s; try{ s=g?await processCanvas(g,'Webcam sheet '+(sheets.length+1),f):{error:'The camera picture isn\'t ready yet'}; }catch(e){ console.warn(e); s={error:'Something went wrong reading that sheet'}; } busy=false;
     if(s.error){ st.textContent=s.error+'. Hold the camera steady and try again.'; st.classList.remove('found'); holdMsg=Date.now()+3500; return; }
     holdMsg=0; sheets.push(s); renderRow(s); count(); toast('Got it. Put the next sheet under the camera.'); }
+  /* Before anything is made from the sheets: is there another page still to come? Saying which story pages and whether
+     the cast page are missing, when it can tell. "Yes" keeps everything so far and waits for the next page. */
+  async function allPages(u){ if(!ask) return true;
+    const n=u.length,stages=u.filter(s=>s.kind==='stage'),hasCast=u.some(s=>s.kind==='cast')||hasStoryCast(),notes=[];
+    if(stages.length){ const got=new Set(stages.map(s=>s.stage)),miss=STAGES.filter(([k])=>!got.has(k)).map(x=>x[1]);
+      if(!hasCast) notes.push('⚠️ There is no cast page yet, so the story\'s scenes would have no characters.');
+      if(miss.length) notes.push('Story pages not added yet: '+miss.join(', ')+'.'); else if(hasCast) notes.push('The cast page and all the story pages are here.'); }
+    else if(u.every(s=>s.kind==='cast')) notes.push('So far there is only a cast page: its story pages make the scenes.');
+    const msg=`You've added ${n} page${n===1?'':'s'}. `+(notes.length?notes.join(' '):'Some templates have more than one page.')+' Add every page before you go on.';
+    const v=await ask('Is there another page?',msg,[['📄 Yes, add another page','more','tile'],['✓ No, that\'s all','go','primary tile']]);
+    if(v==='go') return true;
+    const st=$('tplStatus'); st.textContent=stream?'📸 Put the next page under the camera and press Capture.':'Add the next page: 📷 Use the webcam, or 📄 Choose JPGs or PDFs.';
+    (stream?$('tplSnap'):$('tplTools')||$('tplChoose')).scrollIntoView({block:'nearest'}); for(const b of [$('tplChoose'),$('tplWebcam'),$('tplSnap')]){ b.classList.remove('nudge'); void b.offsetWidth; b.classList.add('nudge'); }
+    return false; }
   function close(){ stopCam(); $('tplDlg').close(); }
   function open(){ sheets=[]; $('tplRows').innerHTML=''; count(); $('tplDlg').showModal(); }
-  function init(o){ ({onAdd,toast}=o); if(o.hasStoryCast) hasStoryCast=o.hasStoryCast;
+  function init(o){ ({onAdd,toast}=o); ask=o.ask||null; if(o.hasStoryCast) hasStoryCast=o.hasStoryCast;
     $('tplChoose').onclick=()=>$('tplInput').click(); $('tplInput').onchange=e=>{ const f=[...e.target.files]; e.target.value=''; if(f.length) addFiles(f); };
     $('tplWebcam').onclick=startCam; $('tplSnap').onclick=snap; $('tplCamNext').onclick=()=>{ devI=(devI+1)%devs.length; stopCam(); startCam(); };
     $('tplClose').onclick=close; $('tplDlg').addEventListener('cancel',stopCam);
-    $('tplAdd').onclick=async()=>{ const u=usable(); if(!u.length) return; $('tplAdd').disabled=true; await onAdd(u); close(); };
+    $('tplAdd').onclick=async()=>{ const u=usable(); if(!u.length) return; if(!await allPages(u)) return; $('tplAdd').disabled=true; await onAdd(u); close(); };
     const d=$('tplDlg'); d.addEventListener('dragover',e=>e.preventDefault()); d.addEventListener('drop',e=>{ e.preventDefault(); const f=[...e.dataTransfer.files]; if(f.length) addFiles(f); });
     d.addEventListener('keydown',e=>{ if(e.code==='Space'&&stream&&!$('capDlg').open&&e.target.tagName!=='BUTTON'){ e.preventDefault(); snap(); } });
   }

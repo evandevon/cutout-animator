@@ -1345,7 +1345,7 @@ function wire(){
   Cut.init({toast,
     onCutout:async(blob,w,h,info)=>{ checkpoint(); const n=project.cast.length+1,a=addAsset('cutout',blob,'Cutout '+n,w,h); if(info&&info.opacity<.999) a.opacity=Math.round(info.opacity*100)/100; await keepSource(a,info); await loadImg(a); project.cast.push(a.id); placeCutout(a); renderCast(); updateItemBar(); dirty(); },
     onBackdrop:async(blob,w,h)=>{ checkpoint(); const a=addAsset('backdrop',blob,'Photo '+(project.backdrops.length+1),w,h); await loadImg(a); project.backdrops.push(a.id); cur().backdrop={type:'asset',id:a.id}; renderBack(); dirty(); }});
-  Template.init({toast,onAdd:importSheets,hasStoryCast:()=>!!(project.storyCast||[]).some(x=>x&&project.assets[x.assetId])});
+  Template.init({toast,ask,onAdd:importSheets,hasStoryCast:()=>!!(project.storyCast||[]).some(x=>x&&project.assets[x.assetId])});
   Library.init({drag:dragToStage,backdrops:(grid,redraw,pick)=>{ const g=document.createElement('div'); g.className='grid wideThumbs'; grid.append(g);
       const ph=document.createElement('button'); ph.className='thumb libPhoto'; ph.innerHTML='<span class="big">📷</span><span class="lab">Use a photo or drawing</span>'; ph.onclick=()=>{ $('libDlg').close(); if(pick) pick('photo'); else Cut.open('backdrop'); };
       if(pick) renderBack(g,redraw,pick); g.prepend(ph); // choosing for a new scene: your own backdrops and the plain ones are offered too

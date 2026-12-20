@@ -429,3 +429,5 @@ body[data-mode=rec] #recBadge{display:block;position:absolute;left:.6rem;top:.6r
   body.pv #pvHint{display:block;font-size:.68rem;line-height:1.25;text-align:center;margin:0}
   body.pv #recBar .meter{display:none}
 }
+
+.nudge{animation:nudge .9s ease-in-out 2}@keyframes nudge{50%{box-shadow:0 0 0 5px var(--accent)}}@media (prefers-reduced-motion:reduce){.nudge{animation:none;outline:3px solid var(--accent)}}
