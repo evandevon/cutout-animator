@@ -673,7 +673,7 @@ function finishTake(){ Sound.wake(60,true);
   sample(t,1/60);
   for(const it of scene.items){ const tr=rec.tracks[it.id],p=live.get(it.id); if(tr&&p&&Math.abs(tr[tr.length-1][1]-p.x)+Math.abs(tr[tr.length-1][2]-p.y)>.05) tr.push(frame(t,p)); }
   checkpoint();
-  let voice=null; micSilent=false; if(micOK){ const b=Sound.micTake(rec.t0); micSilent=t>1.5&&(!b||Sound.mic.heard<.0005); if(Sound.mic.lateBy>.05) console.warn('Microphone started '+Sound.mic.lateBy.toFixed(2)+'s late; padded with silence'); if(b){ const a=addAsset('audio',b,'Voice '+new Date().toLocaleTimeString()); voice={assetId:a.id,t:0}; } }
+  let voice=null; micSilent=false; if(micOK){ const b=Sound.micTake(rec.t0+Sound.inLag()); /* the microphone's own delay taken off, so the voice lines up with the movement */ micSilent=t>1.5&&(!b||Sound.mic.heard<.0005); if(Sound.mic.lateBy>.05) console.warn('Microphone started '+Sound.mic.lateBy.toFixed(2)+'s late; padded with silence'); if(b){ const a=addAsset('audio',b,'Voice '+new Date().toLocaleTimeString()); voice={assetId:a.id,t:0}; } }
   if(rec.layer&&scene.take){
     const old=scene.take, tracks={...old.tracks};
     for(const id of Object.keys(rec.tracks)){ const T=rec.over[id]??0; tracks[id]=(old.tracks[id]||[]).filter(f=>f[0]<T).concat(rec.tracks[id]); }
@@ -749,7 +749,7 @@ async function playNext(){
 }
 /* Start the sound (and the clock) from scene time t. Speakers that were asleep get a moment to wake. */
 function playFrom(t){ const P=playing; if(!P) return; if(stopAudio){ stopAudio(); stopAudio=null; } const c=Sound.audioCtx(),awake=Sound.wake(36000),at=c.currentTime+(awake?.06:.45);
-  stopAudio=Sound.schedule(c,Sound.master(c),P.scene,at,P.buf,mixNow(),{dur:P.preview?Infinity:Math.max(0,P.end-t),withTake:true,from:t}); P.t0=at-t; P.t=t; P.paused=false; trimPaint(); }
+  stopAudio=Sound.schedule(c,Sound.master(c),P.scene,at,P.buf,mixNow(),{dur:P.preview?Infinity:Math.max(0,P.end-t),withTake:true,from:t}); P.t0=at-t; P.t=t; P.from=t; P.paused=false; trimPaint(); }
 // During Preview: preview the tapped scene. During Play all: carry on playing from the tapped scene.
 function previewOther(s){ if(stopAudio){ stopAudio(); stopAudio=null; } playing=null; playQueue=playPreview?[s]:project.scenes.slice(project.scenes.indexOf(s)).filter(inVideo); if(!playQueue.length) playQueue=[s]; playNext(); }
 function pausePlay(){ const P=playing; if(!P||P.paused) return; if(stopAudio){ stopAudio(); stopAudio=null; } P.paused=true; trimPaint(); }
@@ -840,8 +840,8 @@ function tick(now){
   rafId=requestAnimationFrame(tick); perfFrame((now-lastTick)/1000||.016); const dt=Math.min(.1,(now-lastTick)/1000||.016); lastTick=now;
   if(mode==='rec'&&rec){ const t=recTime(); if(t>=0){ sample(t,dt); $('timer').textContent=$('recBadgeT').textContent=fmt(t); } }
   paintMeter(); teachTick(now);
-  if(mode==='play'&&playing&&playing.preview){ if(!playing.paused&&!trimDrag) playing.t=Math.max(0,Sound.audioCtx().currentTime-playing.t0); if(!playing.paused&&!trimDrag&&playing.scene.take){ const b=clipOf(playing.scene).b; if(playing.t>=b){ pausePlay(); playing.t=b; } } /* stop at the end trimmer, wherever it has been moved to */ $('timer').textContent=fmt(playing.scene.take?clamp(playing.t-playing.start,0,Math.max(0,playing.end-playing.start)):playing.t); if(!playing.paused) trimPaint(); }
-  else if(mode==='play'&&playing){ playing.t=Sound.audioCtx().currentTime-playing.t0; $('timer').textContent=fmt(playing.t-playing.start); if(playing.t>=playing.end&&!playing.ended){ playing.ended=true; stopAudio=null; playNext(); } if(playing&&playing.ended) playing.t=playing.end; }
+  if(mode==='play'&&playing&&playing.preview){ if(!playing.paused&&!trimDrag){ const c=Sound.audioCtx(); playing.t=Math.max(playing.from??0,c.currentTime-playing.t0-Sound.outLag(c)); } /* what is being heard now, not what was just sent to the speakers */ if(!playing.paused&&!trimDrag&&playing.scene.take){ const b=clipOf(playing.scene).b; if(playing.t>=b){ pausePlay(); playing.t=b; } } /* stop at the end trimmer, wherever it has been moved to */ $('timer').textContent=fmt(playing.scene.take?clamp(playing.t-playing.start,0,Math.max(0,playing.end-playing.start)):playing.t); if(!playing.paused) trimPaint(); }
+  else if(mode==='play'&&playing){ const c=Sound.audioCtx(); playing.t=Math.max(playing.from??-Infinity,c.currentTime-playing.t0-Sound.outLag(c)); $('timer').textContent=fmt(playing.t-playing.start); if(playing.t>=playing.end&&!playing.ended){ playing.ended=true; stopAudio=null; playNext(); } if(playing&&playing.ended) playing.t=playing.end; }
   render();
 }
 

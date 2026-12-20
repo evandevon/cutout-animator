@@ -137,6 +137,11 @@ const Sound = (() => {
     if(ctx.state!=='running') ctx.resume().catch(()=>{});
     if(!clk||ctx.currentTime!==clk.t||ctx.state!=='running') clk={t:ctx.currentTime,at:performance.now()}; /* only a clock that moves counts as moving */
     return ctx; }
+  /* How long after the audio clock a sound actually comes out of the speakers (bigger on Bluetooth), and how long after
+     a sound is made it reaches the app from the microphone. The picture is held back by the first so the playhead and
+     the cutouts line up with what is heard; recordings are moved earlier by the second so voices line up with movement. */
+  function outLag(c){ c=c||ctx; if(!c) return 0; const v=(Number(c.outputLatency)||0)+(Number(c.baseLatency)||0); return Math.min(.6,Math.max(0,v)); }
+  function inLag(){ const tr=mic.stream&&mic.stream.getAudioTracks()[0]; let v=0; try{ v=Number(tr&&tr.getSettings&&tr.getSettings().latency)||0; }catch(_){} return Math.min(.5,Math.max(0,v)); }
   function resetAudio(why){ console.warn('audio restarted:',why); const old=ctx; micStop(); try{ keep&&keep.stop(); }catch(_){} keep=null; ctx=null; clk=null; try{ old&&old.close(); }catch(_){} if(S.onReset) S.onReset(why); }
 
   const cache=new Map();
@@ -346,5 +351,5 @@ const Sound = (() => {
   function setGate(v){ S.gate=!!v; }
   function setSink(id){ S.sink=id||''; if(ctx&&ctx.setSinkId) ctx.setSinkId(S.sink).catch(()=>{}); }
   function testTone(){ const c=audioCtx(),t=c.currentTime+.05; [523.25,659.25,783.99].forEach((f,i)=>{ const o=c.createOscillator(),g=c.createGain(); o.type='triangle'; o.frequency.value=f; g.gain.setValueAtTime(0,t+i*.18); g.gain.linearRampToValueAtTime(.35,t+i*.18+.02); g.gain.exponentialRampToValueAtTime(.001,t+i*.18+.5); o.connect(g); g.connect(master(c)); o.start(t+i*.18); o.stop(t+i*.18+.55); }); }
-  return {set onReset(f){ S.onReset=f; },set onMicLost(f){ S.onMicLost=f; },resetAudio,get aec(){ return S.aec; },get gate(){ return S.gate; },get denoise(){ return S.denoise; },micNoise,setNoise,setDenoise,micRaw,noiseProfile:a=>noiseProfile(a,audioCtx().sampleRate),wake,setAec,setGate,micDiscard,micPeek,setSink,testTone,canPickOutput:typeof AudioContext!=='undefined'&&'setSinkId' in AudioContext.prototype,wav,master,AMBIENCE,MUSIC,audioCtx,buffer,schedule,refsFor,mic,micStart,micReady,micCollect,micCollecting,micTake,micTakeTrimmed,micStop};
+  return {outLag,inLag,set onReset(f){ S.onReset=f; },set onMicLost(f){ S.onMicLost=f; },resetAudio,get aec(){ return S.aec; },get gate(){ return S.gate; },get denoise(){ return S.denoise; },micNoise,setNoise,setDenoise,micRaw,noiseProfile:a=>noiseProfile(a,audioCtx().sampleRate),wake,setAec,setGate,micDiscard,micPeek,setSink,testTone,canPickOutput:typeof AudioContext!=='undefined'&&'setSinkId' in AudioContext.prototype,wav,master,AMBIENCE,MUSIC,audioCtx,buffer,schedule,refsFor,mic,micStart,micReady,micCollect,micCollecting,micTake,micTakeTrimmed,micStop};
 })();
