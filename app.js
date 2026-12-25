@@ -1086,7 +1086,14 @@ async function buildCutz(){ const z=new JSZip(),meta={},used=usedAssets();
   for(const id of used){ const a=project.assets[id]; if(!a) continue; const file='assets/'+id+'.'+extOf(a.blob); z.file(file,a.blob); meta[id]={...Object.fromEntries(Object.entries(a).filter(([k])=>k!=='blob'&&!k.startsWith('__'))),id,file,type:a.blob.type}; } /* every detail (name, kind, size, animation…), not a fixed list */
   const {assets,...rest}=project; z.file('project.json',JSON.stringify({app:'cutout-animator',...rest,assets:meta}));
   return z.generateAsync({type:'blob',compression:'STORE'}); }
-async function saveProject(){ if(!await needName('save it')) return; toast('Saving…',60000); const blob=await buildCutz(); const d=new Date(),st=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+'_'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0');
+/* 💾 Backup: send it straight to the teacher's Classroom Inbox (or connect first), or keep it in Files. */
+async function saveProject(){ if(!await needName('save it')) return;
+  const linked=typeof Inbox!=='undefined'&&Inbox.connected();
+  const v=await ask('💾 Backup project','Send a backup to your teacher, so they have it even before you make a video, or keep it on this device.',
+    [[linked?'📤 Send to my teacher':'🔗 Connect to my teacher','send','primary tile'],['📁 Save to Files','files','tile'],['✕ Not now',null,'tile']]);
+  if(v==='send') return openSend('project'); if(v!=='files') return;
+  return saveFiles(); }
+async function saveFiles(){ toast('Saving…',60000); const blob=await buildCutz(); const d=new Date(),st=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+'_'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0');
   const name=safeName()+'_'+st+'.cutz'; toast('',1);
   /* iPads and iPhones: a download link is ignored by Chrome, and Safari tucks it away in Files › Downloads. The share menu's
      Save to Files lets you pick the folder. It needs a fresh tap (packing the project can take a while), hence the button. */
@@ -1202,14 +1209,16 @@ function markDone(tile,ic,title,note){ tile.classList.add('done'); tile.querySel
 /* ---------- 📤 Send to my teacher (Classroom Inbox) ---------- */
 const MBs=n=>(n/1048576).toFixed(n<10*1048576?1:0)+' MB';
 function sendShow(which){ $('sendConnect').hidden=which!=='connect'; $('sendForm').hidden=which!=='form'; }
-async function openSend(){ $('sendMsg').hidden=true; $('sendConnectMsg').hidden=true; if(!$('sendDlg').open) $('sendDlg').showModal();
+/* sendMode: 'video' (from the finished-video screen) or 'project' (a backup of the project, from 💾) */
+let sendMode='video';
+async function openSend(m){ if(m==='video'||m==='project') sendMode=m; $('sendCutzWrap').hidden=sendMode==='project'; $('sendMsg').hidden=true; $('sendConnectMsg').hidden=true; if(!$('sendDlg').open) $('sendDlg').showModal();
   if(!Inbox.connected()){ sendShow('connect'); return; }
   sendShow('form'); $('sendStudent').value=project.students||''; $('sendTitle').value=unnamed(project.name)?'':project.name;
   const fill=()=>{ const cs=Inbox.classes(),sel=$('sendClass'),last=Inbox.lastClass(); sel.innerHTML='';
     if(cs.length!==1){ const o=document.createElement('option'); o.value=''; o.textContent=cs.length?'Choose your class…':'No classes yet: ask your teacher'; sel.append(o); }
     for(const c of cs){ const o=document.createElement('option'); o.value=Inbox.cKey(c); o.textContent=c.name; sel.append(o); } if(cs.some(c=>Inbox.cKey(c)===last)) sel.value=last; };
   fill(); Inbox.refresh().then(fill).catch(()=>{});
-  const size=expResults.reduce((a,r)=>a+r.blob.size,0); $('sendSize').textContent=(expResults.length>1?expResults.length+' videos, ':'Video: ')+MBs(size)+'.';
+  const size=expResults.reduce((a,r)=>a+r.blob.size,0); $('sendSize').textContent=sendMode==='project'?'Sends a backup of your project, so your teacher can open it, check it or help fix it.':(expResults.length>1?expResults.length+' videos, ':'Video: ')+MBs(size)+'.';
   setTimeout(()=>{ (!$('sendStudent').value?$('sendStudent'):!$('sendTitle').value?$('sendTitle'):$('sendClass')).focus(); },50); }
 function sendWarn(t){ $('sendMsg').textContent=t; $('sendMsg').hidden=!t; }
 async function sendGo(e){ e.preventDefault(); const student=$('sendStudent').value.trim().replace(/\s+/g,' '),title=$('sendTitle').value.trim(),key=$('sendClass').value,c=Inbox.classes().find(x=>Inbox.cKey(x)===key);
@@ -1217,10 +1226,17 @@ async function sendGo(e){ e.preventDefault(); const student=$('sendStudent').val
   if(unnamed(title)){ sendWarn('Give your story a name.'); return $('sendTitle').focus(); }
   if(!c){ sendWarn('Choose your class, so it goes to the right teacher.'); return $('sendClass').focus(); }
   sendWarn(''); if(project.name!==title){ project.name=title; $('projName').value=title; } project.students=student; Inbox.setLastClass(key); dirty();
-  if(!navigator.onLine){ sendWarn("This iPad isn't connected to the internet. Connect to the Wi-Fi, then tap Send again. (You can still save the video to Photos.)"); return; }
+  if(!navigator.onLine){ sendWarn(sendMode==='project'?"This device isn't connected to the internet. Connect to the Wi-Fi, then tap Send again. (You can still save the backup to Files.)":"This iPad isn't connected to the internet. Connect to the Wi-Fi, then tap Send again. (You can still save the video to Photos.)"); return; }
   busy('Sending to your teacher…','Checking your teacher\'s inbox…',null);
   const info=await Inbox.dropInfo(c); if(!info.ok){ hideUpdating(); return sendWarn(Inbox.why(info.error)); }
   const K=info.info.kinds||{},vmb=K.video&&Number(K.video.mb)||0,pmb=K.project&&Number(K.project.mb)||0;
+  if(sendMode==='project'){ if(!pmb){ hideUpdating(); return sendWarn("Your teacher isn't taking project files right now. Save it to Files instead, or tell your teacher."); }
+    $('updMsg').textContent='Packing your project…'; const cz=await buildCutz();
+    if(cz.size>pmb*1048576){ hideUpdating(); return sendWarn(`Your project is ${MBs(cz.size)}, more than the ${pmb} MB your teacher's inbox takes. Save it to Files instead, and tell your teacher.`); }
+    const t0=Date.now(),tick=setInterval(()=>{ const s=Math.round((Date.now()-t0)/1000); $('updMsg').textContent=`${MBs(cz.size)} · ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}. Keep this page open.`; },500);
+    let r; try{ r=await Inbox.send(c,student,safeName()+'.cutz',cz); } finally{ clearInterval(tick); }
+    if(!r.ok){ hideUpdating(); return sendWarn(r.error==='refused'?(r.reason||"Your teacher's inbox didn't take this file."):Inbox.why(r.error)); }
+    busyDone(); $('sendDlg').close(); toast('✅ Sent! Your teacher has a backup of your project ('+c.name+').',4000); return; }
   if(!vmb){ hideUpdating(); return sendWarn("Your teacher isn't taking videos in the inbox right now. Save it to Photos instead, or tell your teacher."); }
   const big=expResults.find(r=>r.blob.size>vmb*1048576);
   if(big){ hideUpdating(); const order=Object.keys(QUAL); let lastQual='standard'; try{ lastQual=localStorage.getItem('ca-expq2')||lastQual; }catch(_){} const smaller=order[Math.max(0,order.indexOf(lastQual)-1)];
@@ -1460,7 +1476,7 @@ function wire(){
   $('exportDlg').addEventListener('close',()=>{ if(expRel){ expRel(); expRel=null; } });
   $('expCancelRun').onclick=()=>{ expCancel=true; $('expCancelRun').disabled=true; $('expStatus').textContent='Stopping…'; }; $('exportDlg').addEventListener('cancel',e=>{ if(!$('expRun').hidden) e.preventDefault(); else if(!$('expDone').hidden&&!expHandled){ e.preventDefault(); $('expClose').click(); } }); $('expZip').onclick=()=>{ downloadZip(); markDone($('expZip'),'✓','Downloaded','Look in your Downloads'); };
   $('expDl').addEventListener('click',()=>markDone($('expDl'),'✓','Downloaded','Look in your Downloads'));
-  $('expSend').onclick=openSend; $('sendClose').onclick=()=>$('sendDlg').close(); $('sendForm').onsubmit=sendGo; $('sendOther').onclick=()=>sendShow('connect');
+  $('expSend').onclick=()=>openSend('video'); $('sendClose').onclick=()=>$('sendDlg').close(); $('sendForm').onsubmit=sendGo; $('sendOther').onclick=()=>sendShow('connect');
   const sendConnect=async text=>{ $('sendConnectMsg').hidden=true; busy('Connecting to your teacher…','',null); const r=await Inbox.connect(text); hideUpdating();
     if(!r.ok){ $('sendConnectMsg').textContent=r.why; $('sendConnectMsg').hidden=false; return; } toast('Connected to '+r.name,2500); openSend(); };
   $('sendPasteForm').onsubmit=e=>{ e.preventDefault(); const t=$('sendPaste').value; if(!t.trim()) return; $('sendPaste').value=''; sendConnect(t); };

@@ -418,8 +418,8 @@ body[data-mode=rec] #recBadge{display:block;position:absolute;left:.6rem;top:.6r
   /* recording and Preview: Stop and the time at the top of the right-hand column, the buttons to tap under it */
   body.live{grid-template-rows:auto minmax(0,1fr);grid-template-areas:"script stage top" "script stage trans"}
   #recBar{align-self:start}
-  #padRow{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:.3rem}
-  #padRow[hidden]{display:none!important}
+  body.live #padRow{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:.3rem}
+  body.live #padRow[hidden],body:not(.live) #padRow{display:none!important} /* only while recording: they sat under Record and Preview before */
   #padRow .wxRow{display:contents}
   #padRow .wx{flex-direction:column;gap:0;min-height:44px;padding:1px;line-height:1.05}
   #padRow .wx>span:first-child{font-size:1.15rem}
