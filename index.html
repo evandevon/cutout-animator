@@ -10,11 +10,11 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 <title>Cutout Animator</title>
-<link rel="stylesheet" href="style.css?v=1.44">
+<link rel="stylesheet" href="style.css?v=1.45">
 <script>/* Version check: iPads can hold on to old copies of the app, even after a refresh. If the site has a newer version
    than this page, load the page again with the new number so every file comes fresh. Once per version, so it can't loop. */
 try{ if(sessionStorage.getItem('ca-updating')==='1') document.documentElement.classList.add('updating'); }catch(_){} // straight back into the Updating cover after the reload
-window.APP_VERSION='1.44';
+window.APP_VERSION='1.45';
 fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{ if(j.v&&j.v!==window.APP_VERSION){ const k='ca-reload-'+j.v; try{ if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,'1'); sessionStorage.setItem('ca-updating','1'); }catch(_){ return; } document.documentElement.classList.add('updating'); const u=new URL(location.href); u.searchParams.set('v',j.v); location.replace(u); } }).catch(()=>{});
 </script>
 </head>
@@ -27,7 +27,7 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
 </div>
 <header id="top">
   <h1><span aria-hidden="true">✂︎</span> Cutout Animator</h1>
-  <span id="ver" title="Version">v1.44</span>
+  <span id="ver" title="Version">v1.45</span>
   <input id="projName" aria-label="Project name" value="My animation" maxlength="60">
   <div class="spacer"></div>
   <button id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
@@ -35,7 +35,7 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
   <button id="projBtn" aria-label="My projects" title="Your projects on this device: open, rename, copy, back up or delete">📁<span class="lab2"> My projects</span></button>
   <button id="saveBtn" aria-label="Backup project" title="Save a backup file of this project (.cutz) to keep it safe or move it to another device">💾<span class="lab2"> Backup project</span></button>
   <button id="exportBtn" class="primary" aria-label="Make video">🎬<span class="lab2"> Make video</span></button>
-  <button id="menuBtn" aria-label="More options">☰</button>
+  <button id="menuBtn" aria-label="Menu">☰<span class="lab3"> Menu</span></button>
 </header>
 
 <!-- Phones: a slim rail of buttons that slide panels over the stage, so the stage gets the whole screen -->
@@ -317,7 +317,13 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
 </dialog>
 
 <dialog id="menuDlg">
-  <div class="dlgHead stickyHead"><h2>More options</h2><div class="spacer"></div><button id="menuClose" class="xBtn" aria-label="Close" title="Close">✕</button></div>
+  <div class="dlgHead stickyHead"><h2><span class="notPhone">More options</span><span class="phoneOnly">Menu</span></h2><div class="spacer"></div><button id="menuClose" class="xBtn" aria-label="Close" title="Close">✕</button></div>
+  <div class="menuMain phoneOnly"><!-- phones: these live here instead of beside the stage, to give the stage room -->
+    <button id="mExport" class="primary">🎬 Make video</button>
+    <button id="mProj">📁 My projects</button>
+    <button id="mNew">＋ New project</button>
+    <button id="mSave">💾 Backup project</button>
+  </div>
   <div class="menuBtns">
     <button id="menuProj">📁 My projects</button>
     <button id="helpBtn">❓ How it works</button>
@@ -424,18 +430,18 @@ fetch('version.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(j=>{
 <div id="offBar" hidden><span id="offMsg">Saving for offline use…</span><div class="updTrack"><div id="offFill"></div></div></div>
 <div id="updBar" hidden><span>✨ A new version of Cutout Animator is ready.</span><button id="updBtn" class="primary">Update</button></div>
 <div id="toast" role="status" hidden></div>
-<script src="vendor/jszip.js?v=1.44"></script>
-<script src="vendor/mp4-muxer.js?v=1.44"></script>
-<script src="vendor/pdf/pdf.min.js?v=1.44"></script>
-<script src="picture.js?v=1.44"></script>
-<script src="audio.js?v=1.44"></script>
-<script src="cut.js?v=1.44"></script>
-<script src="library/story-art.js?v=1.44"></script>
-<script src="library.js?v=1.44"></script>
-<script src="template.js?v=1.44"></script>
-<script src="weather.js?v=1.44"></script>
-<script src="stagefx.js?v=1.44"></script>
-<script src="inbox.js?v=1.44"></script>
-<script src="app.js?v=1.44"></script>
+<script src="vendor/jszip.js?v=1.45"></script>
+<script src="vendor/mp4-muxer.js?v=1.45"></script>
+<script src="vendor/pdf/pdf.min.js?v=1.45"></script>
+<script src="picture.js?v=1.45"></script>
+<script src="audio.js?v=1.45"></script>
+<script src="cut.js?v=1.45"></script>
+<script src="library/story-art.js?v=1.45"></script>
+<script src="library.js?v=1.45"></script>
+<script src="template.js?v=1.45"></script>
+<script src="weather.js?v=1.45"></script>
+<script src="stagefx.js?v=1.45"></script>
+<script src="inbox.js?v=1.45"></script>
+<script src="app.js?v=1.45"></script>
 </body>
 </html>

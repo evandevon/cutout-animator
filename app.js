@@ -1465,6 +1465,10 @@ function wire(){
   document.querySelector('.railUndo').onclick=undo; document.querySelector('.railRedo').onclick=redo;
   document.querySelectorAll('#rail [data-open]').forEach(x=>x.onclick=()=>drawer(x.dataset.open));
   $('scrim').onpointerdown=e=>{ e.preventDefault(); drawer(null); }; document.querySelectorAll('.drawerX').forEach(x=>x.onclick=()=>drawer(null));
+  /* phone menu: the project and video buttons, moved off the right-hand column */
+  const fromMenu=f=>()=>{ $('menuDlg').close(); f(); };
+  $('mExport').onclick=fromMenu(()=>$('exportBtn').click()); $('mProj').onclick=fromMenu(()=>$('projBtn').click()); $('mSave').onclick=fromMenu(()=>$('saveBtn').click());
+  $('mNew').onclick=fromMenu(async()=>{ if(mode!=='setup') return; await newStoredProject(); });
   $('newBtn').onclick=async()=>{ $('projDlg').close(); if(await newStoredProject()) startPick=false; else showProjects(); };
   $('projBtn').onclick=()=>{ if(mode==='setup') showProjects(); }; $('menuProj').onclick=()=>{ $('menuDlg').close(); showProjects(); }; $('projClose').onclick=()=>$('projDlg').close();
   $('saveBtn').onclick=saveProject; $('openBtn').onclick=()=>$('openInput').click(); /* the list stays open until a backup has actually opened */ $('openInput').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f) openProject(f); };
